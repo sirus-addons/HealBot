@@ -7409,6 +7409,10 @@ function HealBot_Options_SmartCastBuff_OnClick(self)
     HealBot_Config.SmartCastBuff = self:GetChecked() or 0;
 end
 
+function HealBot_Options_SmartCastBuffFullHealth_OnClick(self)
+    HealBot_Config.SmartCastBuffFullHealth = self:GetChecked() or 0;
+end
+
 function HealBot_Options_SmartCastHeal_OnClick(self)
     HealBot_Config.SmartCastHeal = self:GetChecked() or 0;
 end
@@ -7656,6 +7660,7 @@ function HealBot_Options_Init(tabNo)
         HealBot_Options_EnableSmartCast:SetChecked(HealBot_Config.SmartCast)
         HealBot_Options_SmartCastDisspell:SetChecked(HealBot_Config.SmartCastDebuff)
         HealBot_Options_SmartCastBuff:SetChecked(HealBot_Config.SmartCastBuff)
+        HealBot_Options_SmartCastBuffFullHealth:SetChecked(HealBot_Config.SmartCastBuffFullHealth)
         HealBot_Options_SmartCastHeal:SetChecked(HealBot_Config.SmartCastHeal)
         HealBot_Options_SmartCastRes:SetChecked(HealBot_Config.SmartCastRes)
         HealBot_Options_EnableHealthy:SetChecked(HealBot_Config.EnableHealthy)

@@ -653,6 +653,7 @@ HEALBOT_OPTIONS_ENABLESMARTCAST         = "SmartCast when out of combat";
 HEALBOT_OPTIONS_SMARTCASTSPELLS         = "Include spells";
 HEALBOT_OPTIONS_SMARTCASTDISPELL        = "Remove debuffs";
 HEALBOT_OPTIONS_SMARTCASTBUFF           = "Add buffs";
+HEALBOT_OPTIONS_SMARTCASTBUFFFULLHEALTH = "Buff only at 100% HP";
 HEALBOT_OPTIONS_SMARTCASTHEAL           = "Healing spells";
 HEALBOT_OPTIONS_BAR2SIZE                = "Mana bar size";
 HEALBOT_OPTIONS_SETSPELLS               = "Set spells for";

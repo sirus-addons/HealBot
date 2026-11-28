@@ -6126,6 +6126,7 @@ function HealBot_Reset_Spells()
     HealBot_Config.SmartCast=HealBot_ConfigDefaults.SmartCast
     HealBot_Config.SmartCastDebuff=HealBot_ConfigDefaults.SmartCastDebuff
     HealBot_Config.SmartCastBuff=HealBot_ConfigDefaults.SmartCastBuff
+    HealBot_Config.SmartCastBuffFullHealth=HealBot_ConfigDefaults.SmartCastBuffFullHealth
     HealBot_Config.SmartCastHeal=HealBot_ConfigDefaults.SmartCastHeal
     HealBot_Config.SmartCastRes=HealBot_ConfigDefaults.SmartCastRes
     HealBot_Config.EnableHealthy=HealBot_ConfigDefaults.EnableHealthy

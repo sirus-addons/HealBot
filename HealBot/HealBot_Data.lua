@@ -56,6 +56,7 @@ HealBot_ConfigDefaults = {
   SmartCast = 1,
   SmartCastDebuff = 1,
   SmartCastBuff = 0,
+  SmartCastBuffFullHealth = 0,
   SmartCastHeal = 0,
   SmartCastRes = 1,
   RangeCheckFreq=0.4,
