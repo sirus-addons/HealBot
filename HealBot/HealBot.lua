@@ -1665,6 +1665,10 @@ function HealBot_OnEvent(self, event, ...)
 end
 
 function HealBot_OnEvent_VariablesLoaded(self)
+    if not HealBot_Config.MinimapIcon then
+        HealBot_Config.MinimapIcon={minimapPos=(180-(HealBot_Config.HealBot_ButtonPosition or 300))%360, hide=HealBot_Config.ButtonShown==0}
+    end
+    HealBot_Config.HealBot_ButtonPosition, HealBot_Config.ButtonShown=nil, nil
     table.foreach(HealBot_ConfigDefaults, function (key,val)
         if not HealBot_Config[key] then
             HealBot_Config[key] = val;
@@ -1828,7 +1832,19 @@ function HealBot_OnEvent_VariablesLoaded(self)
     HealBot_SkinsSubFrameSelectHealAlertFrame:GetStatusBarTexture():SetHorizTile(false)
     HealBot_SkinsSubFrameSelectHealRaidFrame:GetStatusBarTexture():SetHorizTile(false)
     HealBot_SkinsSubFrameSelectHealSortFrame:GetStatusBarTexture():SetHorizTile(false)
-    HealBot_MMButton_Init();
+    LibStub("LibDBIcon-1.0"):Register("HealBot", LibStub("LibDataBroker-1.1"):NewDataObject("HealBot", {
+        type="launcher",
+        icon=[[Interface\AddOns\HealBot\Images\HealBot]],
+        iconR=1, iconG=1, iconB=0,
+        OnClick=function(self, button)
+            if button=="LeftButton" then
+                HealBot_ToggleOptions()
+            end
+        end,
+        OnTooltipShow=function(tooltip)
+            tooltip:SetText(HEALBOT_BUTTON_TOOLTIP, 1, 1, 1)
+        end,
+    }), HealBot_Config.MinimapIcon)
     HealBot_setOptions_Timer(200)
     HealBot_luVars["UseCrashProtection"]=GetTime()+HealBot_Config.CrashProtStartTime
 end
@@ -5614,66 +5630,6 @@ function HealBot_HasTalent(tab,icon,talentName)
         z=0
     end
     return z
-end
-
-function HealBot_MMButton_UpdatePosition()
-    local radius = Minimap:GetWidth() / 2 + 10
-    HealBot_ButtonFrame:ClearAllPoints();
-    HealBot_ButtonFrame:SetPoint(
-        "CENTER",
-        "Minimap",
-        "CENTER",
-        -(radius * cos(HealBot_Config.HealBot_ButtonPosition)),
-        radius * sin(HealBot_Config.HealBot_ButtonPosition)
-    );
-end
-
-function HealBot_MMButton_OnLoad(self)
-    g=_G[self:GetName().."Icon"]
-    g:SetVertexColor(1, 1, 0);
-    self:RegisterForDrag("RightButton");
-    self.dragme = false;
-end
-
-function HealBot_MMButton_Init()
-    if HealBot_Config.ButtonShown==1 then
-        HealBot_ButtonFrame:Show();
-        HealBot_MMButton_UpdatePosition()
-    else
-        HealBot_ButtonFrame:Hide();
-    end
-end
-
-function HealBot_MMButton_OnEnter(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT");
-    GameTooltip:SetText(HEALBOT_BUTTON_TOOLTIP);
-    GameTooltipTextLeft1:SetTextColor(1, 1, 1);
-    GameTooltip:Show();
-end
-
-function HealBot_MMButton_OnClick(self,button)
-    if button~="RightButton" then
-        HealBot_ToggleOptions()
-    else
-        HealBot_AddDebug("right click")
-    end
-end
-
-function HealBot_MMButton_BeingDragged()
-    w,x = GetCursorPosition() 
-    y,z = Minimap:GetCenter() 
-    w = y-w/Minimap:GetEffectiveScale() 
-    x = x/Minimap:GetEffectiveScale()-z 
-    HealBot_MMButton_SetPosition(math.deg(math.atan2(x,w)));
-end
-
-function HealBot_MMButton_SetPosition(c)
-    if(c < 0) then
-        c = c + 360;
-    end
-
-    HealBot_Config.HealBot_ButtonPosition = c;
-    HealBot_MMButton_UpdatePosition();
 end
 
 function HealBot_SmartCast(hbGUID,hlthDelta)
