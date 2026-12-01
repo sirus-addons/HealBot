@@ -1862,8 +1862,8 @@ function HealBot_Options_RightButtonOptions_OnClick(self)
 end
 
 function HealBot_Options_ShowMinimapButton_OnClick(self)
-    HealBot_Config.ButtonShown = self:GetChecked() or 0;
-    HealBot_MMButton_Init()
+    HealBot_Config.MinimapIcon.hide = not self:GetChecked();
+    LibStub("LibDBIcon-1.0"):Refresh("HealBot")
 end
 
 function HealBot_Options_ShowTooltip_OnClick(self)
@@ -7409,6 +7409,10 @@ function HealBot_Options_SmartCastBuff_OnClick(self)
     HealBot_Config.SmartCastBuff = self:GetChecked() or 0;
 end
 
+function HealBot_Options_SmartCastBuffFullHealth_OnClick(self)
+    HealBot_Config.SmartCastBuffFullHealth = self:GetChecked() or 0;
+end
+
 function HealBot_Options_SmartCastHeal_OnClick(self)
     HealBot_Config.SmartCastHeal = self:GetChecked() or 0;
 end
@@ -7489,6 +7493,7 @@ end
 function HealBot_Options_SetDefaults()
     HealBot_Config = HealBot_ConfigDefaults;
     HealBot_Globals = HealBot_GlobalsDefaults;
+    LibStub("LibDBIcon-1.0"):Refresh("HealBot", HealBot_Config.MinimapIcon)
     if Healbot_Config_Skins.CastNotify[Healbot_Config_Skins.Current_Skin] then HealBot_Options_CastNotify_OnClick(nil,0); end
 --    table.foreach(HealBot_ConfigDefaults, function (x,val)
 --        HealBot_Config[x] = val;
@@ -7637,7 +7642,7 @@ function HealBot_Options_Init(tabNo)
     if tabNo==1 then
         if DoInitTab[1] then
             HealBot_Options_DisableHealBot:SetChecked(HealBot_Config.DisableHealBot)
-            HealBot_Options_ShowMinimapButton:SetChecked(HealBot_Config.ButtonShown)
+            HealBot_Options_ShowMinimapButton:SetChecked(not HealBot_Config.MinimapIcon.hide)
 
             HealBot_Options_HideOptions:SetChecked(HealBot_Config.HideOptions)
             HealBot_Options_RightButtonOptions:SetChecked(HealBot_Config.RightButtonOptions)
@@ -7656,6 +7661,7 @@ function HealBot_Options_Init(tabNo)
         HealBot_Options_EnableSmartCast:SetChecked(HealBot_Config.SmartCast)
         HealBot_Options_SmartCastDisspell:SetChecked(HealBot_Config.SmartCastDebuff)
         HealBot_Options_SmartCastBuff:SetChecked(HealBot_Config.SmartCastBuff)
+        HealBot_Options_SmartCastBuffFullHealth:SetChecked(HealBot_Config.SmartCastBuffFullHealth)
         HealBot_Options_SmartCastHeal:SetChecked(HealBot_Config.SmartCastHeal)
         HealBot_Options_SmartCastRes:SetChecked(HealBot_Config.SmartCastRes)
         HealBot_Options_EnableHealthy:SetChecked(HealBot_Config.EnableHealthy)

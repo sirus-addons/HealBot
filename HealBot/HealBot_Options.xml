@@ -1491,6 +1491,19 @@
 									<OnClick>HealBot_Options_SmartCastBuff_OnClick(self)</OnClick>
 								</Scripts>
 							</CheckButton>
+							<CheckButton name="HealBot_Options_SmartCastBuffFullHealth" inherits="OptionsSmallCheckButtonTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT">
+										<Offset>
+											<AbsDimension x="320" y="-8"/>
+										</Offset>
+									</Anchor>
+								</Anchors>
+								<Scripts>
+									<OnLoad>HealBot_Options_SetText(self,HEALBOT_OPTIONS_SMARTCASTBUFFFULLHEALTH)</OnLoad>
+									<OnClick>HealBot_Options_SmartCastBuffFullHealth_OnClick(self)</OnClick>
+								</Scripts>
+							</CheckButton>
 							<CheckButton name="HealBot_Options_SmartCastHeal" inherits="SendMailRadioButtonTemplate">
 								<Anchors>
 									<Anchor point="TOPLEFT" relativeTo="HealBot_Options_SmartCastDisspell" relativePoint="BOTTOMLEFT">

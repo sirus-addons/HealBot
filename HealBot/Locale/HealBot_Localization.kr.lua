@@ -465,7 +465,7 @@ if (GetLocale() == "koKR") then
 	HEALBOT_TITAN_MONITORDEBUFFS = "디버프들 모니터"
 	HEALBOT_TITAN_SHOWBARS = "바 표시";
 	HEALBOT_TITAN_EXTRABARS = "응급 바";
-	HEALBOT_BUTTON_TOOLTIP = "HealBot 옵션 패널을 열기 위해 좌-클릭합니다.\n이 아이콘을 이동하기 위해 우-클릭합니다.";
+	HEALBOT_BUTTON_TOOLTIP = "HealBot 옵션 패널을 열기 위해 좌-클릭합니다.\n이 아이콘을 이동하기 위해 좌-클릭 후 드래그합니다.";
 	HEALBOT_TITAN_TOOLTIP = "HealBot 옵션 패널을 열기 위해 좌-클릭합니다.";
 	HEALBOT_OPTIONS_SHOWMINIMAPBUTTON = "미니맵 버튼 표시";
 	HEALBOT_OPTIONS_BARBUTTONSHOWHOT = "HoT 아이콘 표시";
