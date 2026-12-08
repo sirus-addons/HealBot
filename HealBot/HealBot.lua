@@ -1131,7 +1131,7 @@ function HealBot_OnUpdate(self)
                     HealBot_ClearAllDebuffs()
                     HealBot_setOptions_Timer(400)
                     HealBot_setOptions_Timer(10)
-                elseif HealBot_CheckBuffsTimehbGUID and HealBot_CheckBuffsTime<GetTime() and not HealBot_UnitBuff[HealBot_CheckBuffsTimehbGUID] then
+                elseif HealBot_Config.BuffWatch==1 and HealBot_CheckBuffsTimehbGUID and HealBot_CheckBuffsTime<GetTime() and not HealBot_UnitBuff[HealBot_CheckBuffsTimehbGUID] then
                     if HealBot_UnitSpec[HealBot_CheckBuffsTimehbGUID] then
                         PlayerBuffsGUID=HealBot_PlayerBuff[HealBot_CheckBuffsTimehbGUID]
                         Ti=0
