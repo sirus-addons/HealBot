@@ -1,10 +1,10 @@
-## Interface: 30300
+## Interface: 50400
 ## Title: HealBot
-## Author: StrifeCUK
+## Author: Sirus
 ## Notes: |@Version: 8@|Adds a panel with skinable bars for healing, decursive, buffing, ressing, range checking and aggro tracking
 ## SavedVariablesPerCharacter:  HealBot_Config
 ## SavedVariables: Healbot_Config_Skins, HealBot_Globals
-## OptionalDeps: LibSharedMedia-3.0, LibHealComm-4.0, LibQuickHealth-2.0, LibTalentQuery-1.0
+## OptionalDeps: LibSharedMedia-3.0, LibDataBroker-1.1, LibDBIcon-1.0
 ## Version: 3.3.5.7
 
 embeds.xml
@@ -23,4 +23,4 @@ HealBot.xml
 HealBot_Action.xml
 HealBot_Options.xml
 
-libs\UTF8\utf8.lua
+Libs\UTF8\utf8.lua

@@ -26,6 +26,25 @@ HealBot_Default_Sounds={
 HealBot_Default_Font= "Friz Quadrata TT";
 
 
+HEALBOT_MONK = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE.MONK or (GetLocale()=="ruRU" and "Монах" or "Monk")
+
+HealBot_Monk = {
+    heals = {116694, 115175, 115151, 124682, 116670, 115072, 115098, 115310},
+    other = {115450, 116849, 115178, 116680, 115313},
+    buffs = {115921, 116781},
+    auras = {},
+    direct = {116694, 115175, 115151},
+    smart = {},
+}
+for _,id in ipairs({115450, 115178, 115921, 116781}) do
+    local name=GetSpellInfo(id)
+    if name then HealBot_Monk.smart[name]=id end
+end
+for _,id in ipairs({119611, 115151, 115175, 124682, 116849}) do
+    local name=GetSpellInfo(id)
+    if name then HealBot_Monk.auras[name]=true end
+end
+
 HealBot_ConfigDefaults = {
   Version = HEALBOT_VERSION,
   FastAttrib=1,
@@ -106,21 +125,25 @@ HealBot_ConfigDefaults = {
     [HEALBOT_CUSTOM_en] = { R = 0.45, G = 0, B = 0.26, }, -- added by Diacono
   },
   EmergIncRange = {
+    [HEALBOT_MONK] = 0,
     [HEALBOT_DRUID]    = 0, [HEALBOT_HUNTER]   = 1, [HEALBOT_MAGE]     = 1,
     [HEALBOT_PALADIN]  = 0, [HEALBOT_PRIEST]   = 0, [HEALBOT_ROGUE]    = 0,
     [HEALBOT_SHAMAN]   = 0, [HEALBOT_WARLOCK]  = 1, [HEALBOT_WARRIOR]  = 0, [HEALBOT_DEATHKNIGHT] = 0,
   },
   EmergIncMelee = {
+    [HEALBOT_MONK] = 1,
     [HEALBOT_DRUID]    = 0, [HEALBOT_HUNTER]   = 0, [HEALBOT_MAGE]     = 0,
     [HEALBOT_PALADIN]  = 0, [HEALBOT_PRIEST]   = 0, [HEALBOT_ROGUE]    = 1,
     [HEALBOT_SHAMAN]   = 0, [HEALBOT_WARLOCK]  = 0, [HEALBOT_WARRIOR]  = 1, [HEALBOT_DEATHKNIGHT] = 1,
   },
   EmergIncHealers = {
+    [HEALBOT_MONK] = 1,
     [HEALBOT_DRUID]    = 1, [HEALBOT_HUNTER]   = 0, [HEALBOT_MAGE]     = 0,
     [HEALBOT_PALADIN]  = 0, [HEALBOT_PRIEST]   = 1, [HEALBOT_ROGUE]    = 0,
     [HEALBOT_SHAMAN]   = 0, [HEALBOT_WARLOCK]  = 0, [HEALBOT_WARRIOR]  = 0, [HEALBOT_DEATHKNIGHT] = 0,
   },
   EmergIncCustom = {
+    [HEALBOT_MONK] = 1,
     [HEALBOT_DRUID]    = 1, [HEALBOT_HUNTER]   = 0, [HEALBOT_MAGE]     = 1,
     [HEALBOT_PALADIN]  = 1, [HEALBOT_PRIEST]   = 1, [HEALBOT_ROGUE]    = 0,
     [HEALBOT_SHAMAN]   = 1, [HEALBOT_WARLOCK]  = 1, [HEALBOT_WARRIOR]  = 0, [HEALBOT_DEATHKNIGHT] = 0,
@@ -255,7 +278,12 @@ HealBot_Class_En = {
                 [HEALBOT_WARLOCK]="WARL",
                 [HEALBOT_WARRIOR]="WARR",
                 [HEALBOT_DEATHKNIGHT]="DEAT",
+                [HEALBOT_MONK]="MONK",
 }
+
+if LOCALIZED_CLASS_NAMES_FEMALE and LOCALIZED_CLASS_NAMES_FEMALE.MONK then
+    HealBot_Class_En[LOCALIZED_CLASS_NAMES_FEMALE.MONK]="MONK"
+end
 
 HealBot_GlobalsDefaults = {
     HoTindex=1,
@@ -349,6 +377,7 @@ HealBot_GlobalsDefaults = {
         ["WARL"] = {[1] = 1, [2] = 1, [3] = 1, [4] = 1},
         ["WARR"] = {[1] = 1, [2] = 1, [3] = 1, [4] = 1},
         ["DEAT"] = {[1] = 1, [2] = 1, [3] = 1, [4] = 1},
+        ["MONK"] = {[1] = 1, [2] = 1, [3] = 1, [4] = 1},
     },
     WatchHoT = {
         ["DRUI"] = {
@@ -1264,6 +1293,16 @@ HealBot_GlobalsDefaults = {
     },
 };
 
+HealBot_GlobalsDefaults.WatchHoT.MONK={}
+for name in pairs(HealBot_GlobalsDefaults.WatchHoT.DRUI) do
+    HealBot_GlobalsDefaults.WatchHoT.MONK[name]=1
+end
+for class,watch in pairs(HealBot_GlobalsDefaults.WatchHoT) do
+    for name in pairs(HealBot_Monk.auras) do
+        watch[name]=class=="MONK" and 2 or 1
+    end
+end
+
 HealBot_Config_SkinsDefaults = {
   Skin_ID = 1,
   Skin_Version = HealBotSkinVersion,
@@ -1517,6 +1556,7 @@ HealBot_Config_SkinsDefaults = {
                    [HEALBOT_SKIN_SQUARE] = HEALBOT_NOTIFYOTHERMSG, [HEALBOT_MAGIC] = HEALBOT_NOTIFYOTHERMSG, [HEALBOT_CLASSES_RANGES]=HEALBOT_NOTIFYOTHERMSG,},
   CastNotifyResOnly = {[HEALBOT_SKINS_STD] = 1, [HEALBOT_OPTIONS_GROUPHEALS] = 1, [HEALBOT_OPTIONS_EMERGENCYHEALS] = 1, [HEALBOT_ZONE_AV] = 1,
              [HEALBOT_SKIN_FLUID] = 1, [HEALBOT_SKIN_VIVID] = 1, [HEALBOT_SKIN_LIGHT] = 1, [HEALBOT_SKIN_SQUARE] = 1, [HEALBOT_MAGIC] = 1, [HEALBOT_CLASSES_RANGES]=1,},
+  ShowAbsorbs = {},
   ShowIncHeals = {[HEALBOT_SKINS_STD] = 1, [HEALBOT_OPTIONS_GROUPHEALS] = 1, [HEALBOT_OPTIONS_EMERGENCYHEALS] = 1, [HEALBOT_ZONE_AV] = 1,
              [HEALBOT_SKIN_FLUID] = 1, [HEALBOT_SKIN_VIVID] = 1, [HEALBOT_SKIN_LIGHT] = 1, [HEALBOT_SKIN_SQUARE] = 1, [HEALBOT_MAGIC] = 1, [HEALBOT_CLASSES_RANGES]=1,},
   incHealDur = {[HEALBOT_SKINS_STD] = { D = 5, H = 3, C = 3 }, [HEALBOT_OPTIONS_GROUPHEALS] = { D = 5, H = 3, C = 3 }, [HEALBOT_OPTIONS_EMERGENCYHEALS] = { D = 5, H = 3, C = 3 }, 

@@ -7,14 +7,10 @@ local hbUID=0
 local hbCommsID = nil
 local hbCommsUsers = {}
 local hbUsers = {}
-local hbLHC4 = {}
-local HealComm = LibStub("LibHealComm-4.0", true)
-local hbCin, hbDin, hbHin = 0, 0, 0
 local utGUID=nil
 local hbAcceptList=false
 local hbIncHealsCommID="hbComms"
 local hbArg1, hbArg2, hbArg3, hbSecNo, tSecNo = nil, nil, nil, 73, 0
-local hbGUIDlist, hbTempGUID, hbCasterName = nil,nil,nil
 local hbPermGUIDsecNo={}
 local hbPermGUIDsecNor={}
 local hbPermGUIDsecNot={}
@@ -22,13 +18,11 @@ local hbTempGUIDsecNo={}
 local hbSugGUIDsecNo={}
 local hbAccGUIDsecNo={}
 local hbAccGUIDcount={}
-local hbShinkWrapGUID={}
-local hbShinkWrapGUIDr={}
 local hbCasterUnit={}
 local hbCasterHealValues={}
 local hbSpellValue=0
 local hbAddonMsgType=3;
-local sName, endTime = nil, nil
+local sName = nil
 local hbCommsActive=false
 local hbNumCommsUsers=1
 local scGUID,sctGUID=nil,nil
@@ -61,20 +55,27 @@ local hbFixedSpells = { ["a"]=HEALBOT_HOLY_LIGHT,
                       }
 
 function HealBot_IncHeals_retHealsIn(hbGUID, spellType)
-    if spellType then
-        if spellType=="H" then
-            x=hbHoThealsIn[hbGUID] or 0
-            y=0
-        else
-            x=0
-            y=hbHealsIn[hbGUID] or 0
-        end
+    local skin = Healbot_Config_Skins.Current_Skin
+    if Healbot_Config_Skins.ShowIncHeals[skin] ~= 1 then return 0 end
+    local unit = HealBot_UnitID[hbGUID]
+    if not unit or UnitGUID(unit) ~= hbGUID or UnitIsEnemy("player", unit) then return 0 end
+    local healing
+    if HealBot_Config.HealCommMethod == 1 then
+        if spellType == "H" then return 0 end
+        healing = UnitGetIncomingHeals(unit) or 0
     else
-        x=hbHoThealsIn[hbGUID] or 0
-        y=hbHealsIn[hbGUID] or 0
+        local direct = spellType ~= "H" and hbHealsIn[hbGUID] or 0
+        local periodic = not spellType or spellType == "H"
+        healing = direct + (periodic and hbHoThealsIn[hbGUID] or 0)
     end
-    z=x+y
-    return z
+    if healing <= 0 then return 0 end
+    return math.max(0, healing - (UnitGetTotalHealAbsorbs(unit) or 0))
+end
+
+function HealBot_IncHeals_Absorbs(unit)
+    if not unit or Healbot_Config_Skins.ShowAbsorbs[Healbot_Config_Skins.Current_Skin] ~= 1 then return 0 end
+    if UnitIsEnemy("player", unit) or UnitIsDeadOrGhost(unit) then return 0 end
+    return UnitGetTotalAbsorbs(unit) or 0
 end
 
 function HealBot_IncHeals_retAddonCommsID()
@@ -171,88 +172,19 @@ function HealBot_IncHeals_CommHealsInUpdate(hbGUID, value, spellName, casterName
     end
 end
 
-function HealBot_IncHeals_ExtraHealsInUpdate(hbGUID, casterGUID, spellType)
-    if not HealBot_UnitID[hbGUID] then return end
-    if not hbHealsIn[hbGUID] then hbHealsIn[hbGUID]=0 end
-    i=hbHealsIn[hbGUID]
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["C"]>0 then 
-        hbCin=HealComm:GetHealAmount(hbGUID, HealComm.CHANNEL_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["C"], casterGUID) or 0
-    else
-        hbCin=0
-    end
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["D"]>0 then 
-        hbDin=HealComm:GetHealAmount(hbGUID, HealComm.DIRECT_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["D"], casterGUID) or 0
-    else
-        hbDin=0
-    end
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"]>0 then 
-        hbHin=HealComm:GetHealAmount(hbGUID, HealComm.HOT_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"], casterGUID) or 0
-    else
-        hbHin=0
-    end
-    y=ceil(hbCin+hbDin+hbHin)
-    
-    if hbHealValues[casterGUID] then 
-        y=y-hbHealValues[casterGUID]
-    elseif casterGUID then
-        hbHealValues[casterGUID]=y
-    end
-
-    hbHealsIn[hbGUID]=hbHealsIn[hbGUID]+y
-    if hbHealsIn[hbGUID]<0 then hbHealsIn[hbGUID]=0 end
-    if i~=hbHealsIn[hbGUID] then 
-        if hbHealsIn[hbGUID]>0 then
-            HealBot_RecalcHeals(hbGUID)
-        elseif HealBot_Config.EnLibQuickHealth==1  or spellType~=HealComm.DIRECT_HEALS then
-            HealBot_Action_ResetUnitStatus(HealBot_UnitID[hbGUID])
-        else
-            HealBot_setDelayResetUnitStatus(hbGUID)
+function HealBot_IncHeals_UpdateUnit(unit)
+    if not unit or HealBot_Config.DisableHealBot == 1 then return end
+    local id = UnitGUID(unit)
+    if id and HealBot_UnitID[id] then
+        HealBot_Action_ResetUnitStatus(HealBot_UnitID[id])
+        if HealBot_TitanID and HealBot_Titan_IsCastingTarget(unit) then
+            TitanPanelButton_UpdateButton(HealBot_TitanID)
         end
-        if HealBot_TitanID then TitanPanelButton_UpdateButton(HealBot_TitanID) end
-    end
-    
-    if hbHealsIn[hbGUID]==0 then
-        hbHealsIn[hbGUID]=nil
-        if casterGUID then hbHealValues[casterGUID]=nil end
-    elseif y<=0 then
-        if casterGUID then hbHealValues[casterGUID]=nil end
     end
 end
 
-function HealBot_IncHeals_HealsInUpdate(hbGUID, spellType)
-    if not HealBot_UnitID[hbGUID] then return end
-    i=hbHealsIn[hbGUID] or 0
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["C"]>0 then 
-        hbCin=HealComm:GetHealAmount(hbGUID, HealComm.CHANNEL_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["C"]) or 0
-    else
-        hbCin=0
-    end
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["D"]>0 then 
-        hbDin=HealComm:GetHealAmount(hbGUID, HealComm.DIRECT_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["D"]) or 0
-    else
-        hbDin=0
-    end
-    if Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"]>0 then 
-        hbHin=HealComm:GetHealAmount(hbGUID, HealComm.HOT_HEALS, GetTime() + Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"]) or 0
-    else
-        hbHin=0
-    end
-    y=ceil(hbCin+hbDin+hbHin)
-    if y==0 then
-        hbHealsIn[hbGUID]=nil
-    else
-        hbHealsIn[hbGUID]=y
-    end
-    if i~=(hbHealsIn[hbGUID] or 0) then
-        if hbHealsIn[hbGUID] then
-            HealBot_RecalcHeals(hbGUID)
-        elseif HealBot_Config.EnLibQuickHealth==1 or spellType~=HealComm.DIRECT_HEALS then
-            HealBot_Action_ResetUnitStatus(HealBot_UnitID[hbGUID])
-        else
-            HealBot_setDelayResetUnitStatus(hbGUID)
-        end
-        if HealBot_TitanID then TitanPanelButton_UpdateButton(HealBot_TitanID) end
-    end
+function HealBot_IncHeals_HealsInUpdate(hbGUID)
+    HealBot_IncHeals_UpdateUnit(HealBot_UnitID[hbGUID])
 end
 
 function HealBot_IncHeals_CommHoThealsInUpdate(sGUID, value, spellName, casterName, unit)
@@ -267,10 +199,10 @@ function HealBot_IncHeals_CommHoThealsInUpdate(sGUID, value, spellName, casterNa
 end
 
 function HealBot_IncHeals_CommCastingEndTime(spellName, unit, hbGUID, casterName)
-    sName, _, _, _, _, endTime, _, _, _ = UnitCastingInfo(unit)
-    if sName~=spellName then endTime=HealBot_spellEndTimes(spellName) end
+    local name, _, _, _, _, finish = UnitCastingInfo(unit)
+    local endTime = name == spellName and finish and finish / 1000 or HealBot_spellEndTimes(spellName)
     HealBot_setHealsIncEndTime(hbGUID, casterName, endTime)
-    hbLastCast[hbGUID]=endTime
+    hbLastCast[hbGUID] = math.max(hbLastCast[hbGUID] or 0, endTime)
 end
 
 local hbHoThealsInCaster={}
@@ -363,16 +295,10 @@ function HealBot_IncHeals_PartyChange()
 end
 
 function HealBot_IncHeals_SuperCommGUIDtoGUID(scGUID)
-    if hbPermGUIDsecNor[scGUID] then
-        return hbPermGUIDsecNor[scGUID]
-    else
-        for x,y in pairs(hbAccGUIDsecNo) do
-            if y==scGUID then
-                do break end
-            end
-        end
+    if hbPermGUIDsecNor[scGUID] then return hbPermGUIDsecNor[scGUID] end
+    for id, code in pairs(hbAccGUIDsecNo) do
+        if code==scGUID then return id end
     end
-    return hbAccGUIDsecNo[x]
 end
 
 function HealBot_IncHeals_GUIDtoSuperCommGUID(hbGUID, status)
@@ -425,94 +351,24 @@ function HealBot_IncHeals_GUIDtoSuperCommGUID(hbGUID, status)
     return scGUID
 end
 
+local function ShortUnitID(id)
+    if id:sub(1,2) ~= "0x" or #id ~= 18 then return id end
+    local kind = id:sub(5,5)
+    if kind == "0" then return kind..id:sub(13) end
+    return kind..id:sub(6,12)
+end
+
 function HealBot_IncHeals_shrinkGUID(hbGUID, shGUID)
-    s=nil
-    if hbGUID then
-        if hbShinkWrapGUIDr[hbGUID] then
-            s=hbShinkWrapGUIDr[hbGUID]
-        else
-            if HealBot_retPetGUID(hbGUID) then
-                xUnit=HealBot_retPetGUID(hbGUID)
-            elseif HealBot_UnitID[hbGUID] then
-                xUnit=HealBot_UnitID[hbGUID]
-            else
-                xUnit=HealBot_RaidUnit("unknown",hbGUID)
-            end
-            xGUID=UnitGUID(xUnit)
-            r=strsub(xGUID,5,5)
-            if r=="0" then
-                s=r..strsub(xGUID,13)
-            else
-                s=r..strsub(xGUID,6,12)
-            end
-            hbShinkWrapGUID[s]=hbGUID
-            hbShinkWrapGUIDr[hbGUID]=s
-        end
-    elseif shGUID then
-        if hbShinkWrapGUID[shGUID] then
-            s=hbShinkWrapGUID[shGUID]
-        else
-            r=strsub(shGUID,1,1)
-            t=strsub(shGUID,2)
-            if GetNumRaidMembers()>0 then
-                for j=1,40 do
-                    if r=="0" then
-                        xGUID=UnitGUID("raid"..j)
-                        if xGUID then
-                            if t==strsub(xGUID,13) then
-                                s=xGUID
-                                do break end
-                            end
-                        end
-                    elseif r=="4" then
-                        xGUID=UnitGUID("raidpet"..j)
-                        if xGUID then
-                            if t==strsub(xGUID,6,12) then
-                                s=HealBot_retPetGUID(xGUID)
-                                do break end
-                            end
-                        end
-                    end
-                end
-            elseif GetNumPartyMembers()>0 then
-                for j=1,4 do
-                    if r=="0" then
-                        xGUID=UnitGUID("party"..j)
-                        if xGUID then
-                            if t==strsub(xGUID,13) then
-                                s=xGUID
-                                do break end
-                            end
-                        end
-                    elseif r=="4" then
-                        xGUID=UnitGUID("partypet"..j)
-                        if xGUID then
-                            if t==strsub(xGUID,6,12) then
-                                s=HealBot_retPetGUID(xGUID)
-                                do break end
-                            end
-                        end
-                    end
-                end
-            elseif r==strsub(HealBot_PlayerGUID,5,5) and t==strsub(HealBot_PlayerGUID,13) then
-                s=HealBot_PlayerGUID
-            elseif UnitExists("focus") and r==strsub(UnitGUID("focus"),5,5) and r=="0" and t==strsub(UnitGUID("focus"),13) then
-                s=UnitGUID("focus")
-            elseif UnitExists("focus") and r==strsub(UnitGUID("focus"),5,5) and r=="4" and t==strsub(UnitGUID("focus"),6,12) then
-                s=HealBot_retPetGUID(UnitGUID("focus"))
-            elseif UnitExists("focus") and r==strsub(UnitGUID("focus"),5,5) and t==strsub(UnitGUID("focus"),6,12) then
-                s=UnitGUID("focus")
-            elseif UnitExists("target") and r==strsub(UnitGUID("target"),5,5) and r=="0" and t==strsub(UnitGUID("target"),13) then  
-                s=UnitGUID("target")
-            elseif UnitExists("target") and r==strsub(UnitGUID("target"),5,5) and r=="4" and t==strsub(UnitGUID("target"),6,12) then   
-                s=HealBot_retPetGUID(UnitGUID("target"))
-            elseif UnitExists("target") and r==strsub(UnitGUID("target"),5,5) and t==strsub(UnitGUID("target"),6,12) then  
-                s=UnitGUID("target")
-            end
-            hbShinkWrapGUID[shGUID]=s
+    if hbGUID then return ShortUnitID(hbGUID) end
+    if not shGUID then return end
+    local match
+    for id, unit in pairs(HealBot_UnitID) do
+        if UnitGUID(unit) == id and ShortUnitID(id) == shGUID then
+            if match then return end
+            match = id
         end
     end
-    return s
+    return match
 end
 
 function HealBot_IncHeals_deriveSuperGUID(hbGUID)
@@ -568,16 +424,9 @@ function HealBot_IncHeals_clearSuperGUID(hbGUID, getTime)
         if hbSugGUIDsecNo[hbGUID] then hbSugGUIDsecNo[hbGUID]=nil end
         if hbAccGUIDsecNo[hbGUID] then hbAccGUIDsecNo[hbGUID]=nil end
         if hbAccGUIDcount[hbGUID] then hbAccGUIDcount[hbGUID]=nil end
-        if hbShinkWrapGUIDr[hbGUID] then hbShinkWrapGUIDr[hbGUID]=nil end
         for x,y in pairs(hbPermGUIDsecNor) do
             if y==hbGUID then 
                 hbPermGUIDsecNor[x]=nil
-                do break end
-            end
-        end
-        for x,y in pairs(hbShinkWrapGUID) do
-            if y==hbGUID then 
-                hbShinkWrapGUID[x]=nil
                 do break end
             end
         end
@@ -586,7 +435,11 @@ end
 
 local hbHealVal=UnitLevel("player")*50
 function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
+    if not hbMsg or not casterName then return end
     hbArg1, hbArg2, hbArg3 = string.split(":", hbMsg)
+    if hbArg1=="H" or hbArg1=="D" or hbArg1=="X" or hbArg1=="Z" then
+        if not hbFixedSpells[hbArg2] or (hbArg1~="X" and not hbArg3) then return end
+    end
   -- HealBot_AddDebug("IncHeals_Msg msg="..hbMsg)
     if hbArg1=="D" then
         if (casterName~=HealBot_PlayerName) or internal then
@@ -644,7 +497,7 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
             for z,_ in pairs(hbTempGUIDsecNo) do
                 x=x+1
             end
-            if GetNumRaidMembers()>0 and x>ceil(GetNumRaidMembers()/2) then
+            if IsInRaid() and x>ceil(GetNumGroupMembers()/2) then
                 hbSuperCommGUIDs=nil
                 for k=1,40 do
                     xUnit = "raid"..k
@@ -671,7 +524,7 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
             end
         end
     elseif hbArg1=="L" then
-        if hbAcceptList then
+        if hbAcceptList and hbArg2 then
             for k=1,40 do
                 xUnit = "raid"..k
                 xGUID=UnitGUID(xUnit)
@@ -679,7 +532,7 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
                     do break end
                 end
                 sctGUID=strsub(hbArg2,k,k)
-                if sctGUID~="!" then
+                if sctGUID~="!" and sctGUID~="" then
                     hbPermGUIDsecNo[xGUID]=sctGUID
                     hbPermGUIDsecNor[sctGUID]=xGUID
                     hbPermGUIDsecNot[xGUID]=GetTime()
@@ -690,11 +543,12 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
         end
     elseif hbArg1=="R" then
         xGUID=HealBot_IncHeals_shrinkGUID(nil, hbArg2)
+        if not xGUID then return end
         if hbSugGUIDsecNo[xGUID] then hbSugGUIDsecNo[xGUID]=nil end
         if hbAccGUIDsecNo[xGUID] then hbAccGUIDsecNo[xGUID]=nil end
         if hbArg3 then 
             x=strsub(hbArg3,2)
-            if strsub(hbArg3,1)=="C" then
+            if strsub(hbArg3,1,1)=="C" then
                 hbPermGUIDsecNo[xGUID]=x
                 hbPermGUIDsecNor[x]=xGUID
                 hbPermGUIDsecNot[xGUID]=GetTime()
@@ -705,9 +559,11 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
         end            
     elseif hbArg1=="A" then
         xGUID=HealBot_IncHeals_shrinkGUID(nil, hbArg2)
+        if not xGUID or not hbArg3 then return end
         if hbSugGUIDsecNo[xGUID] then hbAccGUIDsecNo[xGUID]=hbArg3 end
     elseif hbArg1=="S" then
         xGUID=HealBot_IncHeals_shrinkGUID(nil, hbArg2)
+        if not xGUID or not hbArg3 then return end
         if (hbPermGUIDsecNo[xGUID] and hbPermGUIDsecNo[xGUID]~=hbArg3) or (hbSugGUIDsecNo[xGUID] and hbSugGUIDsecNo[xGUID]~=hbArg3) or (hbAccGUIDsecNo[xGUID] and hbAccGUIDsecNo[xGUID]~=hbArg3) then
             if hbPermGUIDsecNo[xGUID] then
                 HealBot_IncHeals_Comms(hbIncHealsCommID, "R:"..hbArg2..":C"..hbPermGUIDsecNo[xGUID], hbAddonMsgType, casterName, nil, nil)
@@ -727,6 +583,7 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
         end
     elseif hbArg1=="C" then
         xGUID=HealBot_IncHeals_shrinkGUID(nil, hbArg2)
+        if not xGUID or not hbArg3 then return end
         hbPermGUIDsecNo[xGUID]=hbArg3
         hbPermGUIDsecNor[hbArg3]=xGUID
         hbPermGUIDsecNot[xGUID]=GetTime()
@@ -755,6 +612,8 @@ function HealBot_IncHeals_Msg(hbMsg, casterName, internal)
 end
 
 function HealBot_IncHeals_setHealValues(casterName, spellName, value)
+    value = tonumber(value)
+    if not casterName or not spellName or not value then return end
     if not hbCasterHealValues[casterName] then hbCasterHealValues[casterName]={} end
     hbCasterHealValues[casterName][spellName]=floor(value)
     if not hbCasterHealValues[spellName] then
@@ -830,119 +689,8 @@ function HealBot_IncHeals_Comms(addonId, msgPayload, msgType, uName, internal, o
     end
 end
 
-function HealBot_IncHeals_Init()
-    if HealComm then
-        HealComm.RegisterCallback(hbLHC4, "HealComm_HealStarted", "HealStarted")
-        HealComm.RegisterCallback(hbLHC4, "HealComm_HealUpdated", "HealUpdated")
-        HealComm.RegisterCallback(hbLHC4, "HealComm_HealDelayed", "HealDelayed")
-        HealComm.RegisterCallback(hbLHC4, "HealComm_HealStopped", "HealStopped")
-        HealComm.RegisterCallback(hbLHC4, "HealComm_ModifierChanged", "ModifierChanged")
-        HealComm.RegisterCallback(hbLHC4, "HealComm_GUIDDisappeared", "GUIDDisappeared")
-    end
-end
-
 function HealBot_IncHeals_allLoaded()
     hbCommsUsers[HealBot_PlayerGUID]=HealBot_PlayerName
-end
-
-function hbLHC4:HealStarted(event, casterGUID, spellID, spellType, endTime, ...)
-    HealBot_IncHeals_genLHC4(casterGUID, casterGUID, spellID, spellType, endTime, ...)
-end
-
-function hbLHC4:HealUpdated(event, casterGUID, spellID, spellType, endTime, ...)
-    HealBot_IncHeals_genLHC4(casterGUID, casterGUID, spellID, spellType, endTime, ...)
-end
-
-function hbLHC4:HealDelayed(event, casterGUID, spellID, spellType, endTime, ...)
-    HealBot_IncHeals_genLHC4(casterGUID, casterGUID, spellID, spellType, endTime, ...)
-end
-
-function hbLHC4:HealStopped(event, casterGUID, spellID, spellType, interrupted, ...)
-    HealBot_IncHeals_genLHC4(casterGUID, casterGUID, spellID, spellType, nil, ...)
-end
-
-function HealBot_IncHeals_genLHC4(casterGUID, casterGUID, spellID, spellType, endTime, ...)
-    hbCasterName=nil
-    if casterGUID then
-        if HealBot_UnitName[casterGUID] then
-            hbCasterName=HealBot_UnitName[casterGUID]
-        else
-            x=HealBot_RaidUnit("unknown",casterGUID)
-            if UnitGUID(x)==casterGUID then
-                hbCasterName=UnitName(x)
-            end
-        end
-    end
-    hbGUIDlist=nil
-    if hbCasterName then
-        for i=1, select("#", ...) do
-            hbTempGUID = select(i, ...)
-            if hbGUIDlist then
-                hbGUIDlist = hbGUIDlist .. ":" .. hbTempGUID
-            else
-                hbGUIDlist = hbTempGUID
-            end
-        end
-        if hbGUIDlist then HealBot_IncHeals_parseLHC4(hbGUIDlist, hbCasterName, endTime, casterGUID, spellID, spellType) end
-    else
-        HealBot_AddDebug("Cast in from LHC4 - NO caster")
-        if casterGUID then HealBot_AddDebug("Cast in from LHC4 - casterGUID="..casterGUID) end
-	end
-end
-
-function hbLHC4:ModifierChanged(event, guid)
-    if hbHealsIn[guid] then
-        HealBot_IncHeals_parseLHC4(guid, nil, nil, nil, nil, "na")
-    end
-end
-
-function hbLHC4:GUIDDisappeared(event, guid)
-    if hbHealsIn[guid] then
-        HealBot_IncHeals_parseLHC4(guid, nil, nil, nil, nil, "na")
-    end
-end
-
-function HealBot_IncHeals_parseLHC4(htGUID, casterName, endTime, casterGUID, spellID, spellType)
-    if Healbot_Config_Skins.ShowIncHeals[Healbot_Config_Skins.Current_Skin]==1 and HealBot_Config.HealCommMethod==1 then
-        if strfind(htGUID,":") then 
-            utGUID = HealBot_Split(htGUID, ":"); 
-        else
-            utGUID = htGUID
-        end
-        if utGUID then
-            if (type(utGUID) == "table") then
-                table.foreach(utGUID, function (index,uGUID)
-                    if HealBot_retPetGUID(uGUID) then uGUID=HealBot_retPetGUID(uGUID) end
-                    if HealBot_UnitID[uGUID] then
-                        if spellType==HealComm.DIRECT_HEALS and endTime then 
-                            HealBot_setHealsIncEndTime(uGUID, casterName, endTime) 
-                            if hbUsers[casterName] then
-                                hbCommsID=hbIncHealsCommID.." : "..casterName
-                            else
-                                hbCommsID="LHC40".." : "..casterName
-                            end
-                            HealBot_addHealBotAddonIncHeals(hbCommsID)
-                        end
-                        HealBot_IncHeals_HealsInUpdate(uGUID, HealComm.DIRECT_HEALS)
-                    end
-                end)
-            else
-                if HealBot_retPetGUID(utGUID) then utGUID=HealBot_retPetGUID(utGUID) end
-                if HealBot_UnitID[utGUID] then
-                    if spellType==HealComm.DIRECT_HEALS and endTime then 
-                        HealBot_setHealsIncEndTime(utGUID, casterName, endTime) 
-                        if hbUsers[casterName] then
-                            hbCommsID=hbIncHealsCommID.." : "..casterName
-                        else
-                            hbCommsID="LHC40".." : "..casterName
-                        end
-                        HealBot_addHealBotAddonIncHeals(hbCommsID)
-                    end
-                    HealBot_IncHeals_HealsInUpdate(utGUID, spellType)
-                end
-            end 
-        end
-    end
 end
 
 function HealBot_Titan_Installed(hbTitanId)

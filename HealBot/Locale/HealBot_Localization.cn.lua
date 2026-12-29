@@ -29,7 +29,7 @@ HEALBOT_PURIFICATION_POTION       = GetItemInfo(13462) or "净化药水";
 HEALBOT_ANTI_VENOM                = GetItemInfo(6452) or "抗毒药剂";
 HEALBOT_POWERFUL_ANTI_VENOM       = GetItemInfo(19440) or "强效抗毒药剂";
 HEALBOT_ELIXIR_OF_POISON_RES      = GetItemInfo(3386) or "抗毒药剂";
-HEALBOT_STONEFORM = GetSpellInfo(20594);
+HEALBOT_STONEFORM = GetSpellInfo(20594) or HEALBOT_STONEFORM;
 
 --spell heal
 HEALBOT_FLASH_HEAL          = GetSpellInfo(2061) or "快速治疗";
@@ -207,7 +207,7 @@ HEALBOT_DEBUFF_DREAMLESS_SLEEP  = "无梦睡眠";
 HEALBOT_DEBUFF_GREATER_DREAMLESS = "强效昏睡";
 HEALBOT_DEBUFF_MAJOR_DREAMLESS  = "特效无梦睡眠";--tbc
 HEALBOT_DEBUFF_FROST_SHOCK      = "冰霜震击"
-HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788)
+HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788) or HEALBOT_DEBUFF_WEAKENED_SOUL
 
 HEALBOT_RANK_1              = "(等级 1)";
 HEALBOT_RANK_2              = "(等级 2)";

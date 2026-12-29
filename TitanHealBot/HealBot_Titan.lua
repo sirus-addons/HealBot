@@ -1,17 +1,12 @@
 ﻿TITAN_HEALBOT_ID="HealBot"
 
-HealBot_Spells = {}
-local returnText = ""
-local dimColour_r=0.52;
-local dimColour_g=0.52;
-local dimColour_b=0.52;
 local thb_ver=nil
 local thb_tt=nil
 local L = LibStub("AceLocale-3.0"):GetLocale("Titan", true)
 
 function TitanPanelHealBotButton_OnLoad(self)
 	thb_ver = HealBot_RetVersion()
-	thb_tt = "HealBot Options"
+    thb_tt = HEALBOT_OPTIONS_TITLE or "HealBot"
     self.registry = {
       id = TITAN_HEALBOT_ID,
       menuText = TITAN_HEALBOT_ID,
@@ -36,65 +31,21 @@ function HealBot_Titan_GetTooltipText()
     return HEALBOT_TITAN_TOOLTIP;
 end
 
-local castingTarget, healValue
 function HealBot_Titan_GetButtonText()
-    returnText = ""
-    dimColour_r=0.52;
-	dimColour_g=0.52;
-	dimColour_b=0.52;
-	if not HealBot_PlayerName then return TitanUtils_GetNormalText("HealBot"); end
-    
-    if (TitanGetVar(TITAN_HEALBOT_ID, "ShowColoredText")) then 
-      if HealBot_Config.DisableHealBot==1 then
-        if (TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")) then 
-          returnText=TitanUtils_GetNormalText("HealBot: ");
-          return returnText..TitanUtils_GetNormalText("Disabled");
-        else
-          return TitanUtils_GetNormalText("Disabled");
-        end
-      else
-        castingTarget, healValue=TitanPanel_GetCastingInfo()
-        if castingTarget then
-          if (TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")) then 
-            returnText=TitanUtils_GetNormalText("HealBot: ");
-          end
-          returnText=returnText..TitanUtils_GetHighlightText(castingTarget.." +")
-          returnText=returnText..TitanUtils_GetGreenText(healValue)
-          return returnText;
-        end
-      end
-    else
-      if HealBot_Config.DisableHealBot==1 then
-        if (TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")) then 
-          returnText=TitanUtils_GetNormalText("HealBot: ");
-          return returnText..TitanUtils_GetNormalText("Disabled", dimColour_r,dimColour_g,dimColour_b);
-        else
-          return TitanUtils_GetNormalText("Disabled", dimColour_r,dimColour_g,dimColour_b);
-        end
-      else
-        castingTarget, healValue=TitanPanel_GetCastingInfo()
-        if castingTarget then
-          if (TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")) then 
-            returnText=TitanUtils_GetNormalText("HealBot: ");
-          end
-          returnText=returnText..TitanUtils_GetNormalText(castingTarget.." +")
-          returnText=returnText..TitanUtils_GetNormalText(healValue)
-          return returnText;
-        end
-      end
+    if not HealBot_PlayerName then return TitanUtils_GetNormalText("HealBot") end
+    local label = TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")
+    local prefix = label and TitanUtils_GetNormalText("HealBot: ") or ""
+    if HealBot_Config.DisableHealBot==1 then
+        return prefix..TitanUtils_GetNormalText(DISABLED or HEALBOT_WORD_OFF)
     end
-
-    if (TitanGetVar(TITAN_HEALBOT_ID, "ShowLabelText")) then 
-      return "HealBot";
-    else
-      return nil
+    local target, amount = HealBot_Titan_Check()
+    if target then
+        if TitanGetVar(TITAN_HEALBOT_ID, "ShowColoredText") then
+            return prefix..TitanUtils_GetHighlightText(target.." +")..TitanUtils_GetGreenText(amount)
+        end
+        return prefix..TitanUtils_GetNormalText(target.." +"..amount)
     end
-end
-
-local cTarget, hValue
-function TitanPanel_GetCastingInfo()
-  cTarget, hValue=HealBot_Titan_Check()
-  return cTarget, hValue
+    return label and "HealBot" or ""
 end
 
 local info = {}
@@ -102,7 +53,16 @@ local currentLevel=0
 local HealBot_Titan_Bars_List = {}
 local HealBot_Titan_EmergencyFilter_List = {}
 local HealBot_Titan_ExtraSort_List = {}
-local skinName = nil
+local barOptions = {
+    {"SelfHeals", "SelfHeals"},
+    {"GroupHeals", "GroupHeals"},
+    {"TankHeals", "TankHeals"},
+    {"EmergencyHeals", "EmergencyHeals"},
+    {"PetHeals", "PetHeals"},
+    {"MyTargetsList", "ShowMyTargetsList"},
+    {"FocusBar", "SetFocusBar"},
+    {"VehicleHeals", "VehicleHeals"},
+}
 function TitanPanelRightClickMenu_PrepareHealBotMenu()
  if HealBot_PlayerName then
   HealBot_Titan_Bars_List = {
@@ -118,7 +78,6 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
   
   HealBot_Titan_EmergencyFilter_List = {
       HEALBOT_CLASSES_ALL,
-      HEALBOT_DEATHKNIGHT,
       HEALBOT_DRUID,
       HEALBOT_HUNTER,
       HEALBOT_MAGE,
@@ -128,10 +87,12 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
       HEALBOT_SHAMAN,
       HEALBOT_WARLOCK,
       HEALBOT_WARRIOR,
+      HEALBOT_DEATHKNIGHT,
       HEALBOT_CLASSES_MELEE,
       HEALBOT_CLASSES_RANGES,
       HEALBOT_CLASSES_HEALERS,
       HEALBOT_CLASSES_CUSTOM,
+      HEALBOT_MONK,
       }
 
   HealBot_Titan_ExtraSort_List = {
@@ -150,7 +111,7 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
     end
 	info.text = HEALBOT_TITAN_SMARTCAST
 	info.func = HealBot_Titan_ToggleSmartCast;
-	info.checked = HealBot_Options_EnableSmartCast:GetChecked();
+    info.checked = HealBot_Config.SmartCast==1
     info.value = HealBot_Config.SmartCast;
 	UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL)
 
@@ -159,7 +120,7 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
     end
 	info.text = HEALBOT_TITAN_MONITORBUFFS
 	info.func = HealBot_Titan_ToggleMonitorBuffs;
-	info.checked = HealBot_Options_MonitorBuffs:GetChecked();
+    info.checked = HealBot_Config.BuffWatch==1
     info.value = HealBot_Config.BuffWatch;
 	UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL)
     
@@ -168,7 +129,7 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
     end
 	info.text = HEALBOT_TITAN_MONITORDEBUFFS
 	info.func = HealBot_Titan_ToggleMonitorDebuffs;
-	info.checked = HealBot_Options_MonitorDebuffs:GetChecked();
+    info.checked = HealBot_Config.DebuffWatch==1
     info.value = HealBot_Config.DebuffWatch;
 	UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL)
     
@@ -215,13 +176,13 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
     end
 	info.text = HEALBOT_OPTIONS_DISABLEHEALBOT;
 	info.func = HealBot_Titan_ToggleDisable;
-	info.checked = HealBot_Options_DisableHealBot:GetChecked();
+    info.checked = HealBot_Config.DisableHealBot==1
     info.value = HealBot_Config.DisableHealBot;
 	UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL)
     
 	TitanPanelRightClickMenu_AddCommand(L["TITAN_PANEL_MENU_HIDE"], TITAN_HEALBOT_ID, TITAN_PANEL_MENU_FUNC_HIDE)
     
-    x=HealBot_Comms_ReportVer()
+    local x=HealBot_Comms_ReportVer()
     if x then
         TitanPanelRightClickMenu_AddSpacer()	
         TitanPanelRightClickMenu_AddTitle("Version "..x)
@@ -270,7 +231,7 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
         info.text = HealBot_Titan_Bars_List[i];
         info.func = HealBot_Titan_BarsUpdate;
         info.checked = HealBot_Titan_BarsChecked(i)
-        info.value = HealBot_Titan_Bars_List[i];
+        info.value = i
         info.keepShownOnClick = 1;
         UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL);
       end
@@ -325,11 +286,7 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
         end
         info.text = HEALBOT_OPTIONS_GROUPHEALS.." "..i;
         info.func = HealBot_Titan_ExtraGroupsUpdate;
-        if Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][i] then
-          info.value = 1;
-        else
-          info.value = 0;
-        end
+        info.value = i
         info.keepShownOnClick = 1;
         info.checked=HealBot_Titan_ExtraGroupsChecked(i)
         UIDropDownMenu_AddButton(info, UIDROPDOWNMENU_MENU_LEVEL);
@@ -353,183 +310,72 @@ function TitanPanelRightClickMenu_PrepareHealBotMenu()
  end
 end
 
+local function ToggleOption(control, current, onClick)
+    control:SetChecked(current ~= 1)
+    onClick(control)
+    TitanPanelButton_UpdateButton(TITAN_HEALBOT_ID)
+end
+
 function HealBot_Titan_ToggleDisable()
-  if this.value==1 then
-    HealBot_Config.DisableHealBot=0;
-  else
-    HealBot_Config.DisableHealBot=1;
-  end
-  HealBot_Options_DisableHealBot:SetChecked(HealBot_Config.DisableHealBot);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
-  if HealBot_Config.DisableHealBot==0 then
-    HealBot_Action_ResetUnitStatus()
-    HealBot_DelayData=1;
-    Delay_RecalcParty=3;
-    ShowUIPanel(HealBot_Action);
-  else
-    HideUIPanel(HealBot_Action);
-  end
+    ToggleOption(HealBot_Options_DisableHealBot, HealBot_Config.DisableHealBot, HealBot_Options_DisableHealBot_OnClick)
 end
 
 function HealBot_Titan_ToggleSmartCast()
-  if this.value==1 then
-    HealBot_Config.SmartCast=0;
-  else
-    HealBot_Config.SmartCast=1;
-  end
-  HealBot_Options_EnableSmartCast:SetChecked(HealBot_Config.SmartCast);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
+    ToggleOption(HealBot_Options_EnableSmartCast, HealBot_Config.SmartCast, HealBot_Options_EnableSmartCast_OnClick)
 end
 
 function HealBot_Titan_ToggleMonitorBuffs()
-  if this.value==1 then
-    HealBot_Config.BuffWatch=0;
-  else
-    HealBot_Config.BuffWatch=1;
-  end
-  HealBot_Options_MonitorBuffs:SetChecked(HealBot_Config.BuffWatch);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
-  if HealBot_Config.BuffWatch==0 then
-    HealBot_Options_MonitorBuffsInCombat:Disable();
-    HealBot_DelayBuffCheck = {};
-    HealBot_UnitBuff = {};
-  else
-    HealBot_Options_MonitorBuffsInCombat:Enable();
-    HealBot_Options_Buff_Reset()
-  end
+    ToggleOption(HealBot_Options_MonitorBuffs, HealBot_Config.BuffWatch, HealBot_Options_MonitorBuffs_OnClick)
 end
 
 function HealBot_Titan_ToggleMonitorDebuffs()
-  if this.value==1 then
-    HealBot_Config.DebuffWatch=0;
-  else
-    HealBot_Config.DebuffWatch=1;
-  end
-  HealBot_Options_MonitorDebuffs:SetChecked(HealBot_Config.DebuffWatch);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
-  if HealBot_Config.DebuffWatch==0 then
-    HealBot_Options_MonitorDebuffsInCombat:Disable();
-    HealBot_DelayDebuffCheck = {};
-    HealBot_UnitDebuff = {};
-  else
-    HealBot_Options_MonitorDebuffsInCombat:Enable();
-    HealBot_Options_Debuff_Reset()
-  end
+    ToggleOption(HealBot_Options_MonitorDebuffs, HealBot_Config.DebuffWatch, HealBot_Options_MonitorDebuffs_OnClick)
 end
 
 function HealBot_Titan_BarsChecked(i)
-  if i==1 then
-    return HealBot_Options_SelfHeals:GetChecked();
-  elseif i==2 then
-    return HealBot_Options_GroupHeals:GetChecked();
-  elseif i==3 then
-    return HealBot_Options_TankHeals:GetChecked();
-  elseif i==4 then
-    return HealBot_Options_EmergencyHeals:GetChecked();
-  elseif i==5 then
-    return HealBot_Options_PetHeals:GetChecked();
-  elseif i==6 then
-    return HealBot_Options_MyTargetsList:GetChecked();
-  elseif i==7 then
-    return HealBot_Options_FocusBar:GetChecked();
-  elseif i==8 then
-    return HealBot_Options_VehicleHeals:GetChecked();
-  end
+    return Healbot_Config_Skins[barOptions[i][2]][Healbot_Config_Skins.Current_Skin]==1
 end
 
-function HealBot_Titan_BarsUpdate()
-    local newValue = 0;
-    if this.checked then
-      newValue=1;
-    end
-
-    if this.value==HEALBOT_OPTIONS_SELFHEALS then
-      Healbot_Config_Skins.SelfHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_SelfHeals:SetChecked(Healbot_Config_Skins.SelfHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_GROUPHEALS then
-      Healbot_Config_Skins.GroupHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_GroupHeals:SetChecked(Healbot_Config_Skins.GroupHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_TANKHEALS then
-      Healbot_Config_Skins.TankHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_TankHeals:SetChecked(Healbot_Config_Skins.TankHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_SELFHEALS.." "..HEALBOT_OPTIONS_PETHEALS then
-      Healbot_Config_Skins.SelfPet[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_SelfPet:SetChecked(Healbot_Config_Skins.SelfPet[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_EMERGENCYHEALS then
-      Healbot_Config_Skins.EmergencyHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_EmergencyHeals:SetChecked(Healbot_Config_Skins.EmergencyHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_PETHEALS then
-      Healbot_Config_Skins.PetHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_PetHeals:SetChecked(Healbot_Config_Skins.PetHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_OPTIONS_MYTARGET then
-      Healbot_Config_Skins.ShowMyTargetsList[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_MyTargetsList:SetChecked(Healbot_Config_Skins.ShowMyTargetsList[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_FOCUS then
-      Healbot_Config_Skins.SetFocusBar[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_FocusBar:SetChecked(Healbot_Config_Skins.SetFocusBar[Healbot_Config_Skins.Current_Skin]);
-    end
-    if this.value==HEALBOT_VEHICLE then
-      Healbot_Config_Skins.VehicleHeals[Healbot_Config_Skins.Current_Skin]=newValue;
-      HealBot_Options_VehicleHeals:SetChecked(Healbot_Config_Skins.VehicleHeals[Healbot_Config_Skins.Current_Skin]);
-    end
-    TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
-    Delay_RecalcParty=2;
+function HealBot_Titan_BarsUpdate(self)
+    local setting = barOptions[self.value]
+    local key = "HealBot_Options_"..setting[1]
+    local current = Healbot_Config_Skins[setting[2]][Healbot_Config_Skins.Current_Skin]
+    ToggleOption(_G[key], current, _G[key.."_OnClick"])
 end
 
-function HealBot_Titan_AlertLevelUpdate()
-  Healbot_Config_Skins.AlertLevel[Healbot_Config_Skins.Current_Skin]=this.value/100;
-  HealBot_Options_AlertLevel:SetValue(Healbot_Config_Skins.AlertLevel[Healbot_Config_Skins.Current_Skin]);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
+function HealBot_Titan_AlertLevelUpdate(self)
+    HealBot_Options_AlertLevel:SetValue(self.value/100)
 end
 
-function HealBot_Titan_SkinUpdate()
-  HealBot_Options_Set_Current_Skin(this.value);
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
+function HealBot_Titan_SkinUpdate(self)
+    HealBot_Options_Set_Current_Skin(self.value)
 end
 
-function HealBot_Titan_EFUpdate()
-  Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]=this.value;
-  HealBot_Options_EmergencyFilter_Refresh();
-  Delay_RecalcParty=3;
+function HealBot_Titan_EFUpdate(self)
+    Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]=self.value
+    HealBot_Options_EmergencyFilter_Refresh()
+    HealBot_setOptions_Timer(60)
 end
 
 function HealBot_Titan_ExtraGroupsChecked(i)
-  local objName=_G["HealBot_Options_EFGroup"..i];
-  return objName:GetChecked();
+    return Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][i]
 end
 
-local g=nil
-function HealBot_Titan_ExtraGroupsUpdate()
-  local id = this:GetID()-1
-  if this.value==1 then
-    Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][id]=false;
-    this.value=0;
-    g=_G["HealBot_Options_EFGroup"..id]
-    g:SetChecked(nil)
-  else
-    Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][id]=true;
-    this.value=1;
-    g=_G["HealBot_Options_EFGroup"..id]
-    g:SetChecked(1)
-  end
-  TitanToggleVar(TITAN_HEALBOT_ID, this:GetID());
+function HealBot_Titan_ExtraGroupsUpdate(self)
+    local id = self.value
+    local control = _G["HealBot_Options_EFGroup"..id]
+    control:SetChecked(not HealBot_Titan_ExtraGroupsChecked(id))
+    HealBot_Options_EFGroup_OnClick(control, id)
 end
 
-function HealBot_Titan_ESUpdate()
-  Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]=this.value;
-  HealBot_Options_ExtraSort_Refresh();
-  Delay_RecalcParty=3;
+function HealBot_Titan_ESUpdate(self)
+    Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]=self.value
+    HealBot_Options_ExtraSort_Refresh()
+    Delay_RecalcParty=3
 end
 
-function TitalPanelHealBotButton_OnClick(self, button)
-  if button~="RightButton" and HealBot_PlayerName then
+function TitanPanelHealBotButton_OnClick(self, button)
+  if button=="LeftButton" and HealBot_PlayerName then
     HealBot_ToggleOptions()
   end
 end

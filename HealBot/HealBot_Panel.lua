@@ -42,7 +42,6 @@ local subgroup=nil
 local online=nil
 local class=nil
 local role=nil
-local isTank, isHeal, isDPS=nil,nil,nil
 local TempSort=nil
 local MyGroup=0
 local numHeaders = 0
@@ -312,10 +311,17 @@ local HealBot_ClassIconCoord = {
     
 local ciCol,ciRow=nil,nil
 function HealBot_Action_SetClassIconTexture(button, unit)
-    bar = HealBot_Action_HealthBar(button);
+    local bar = HealBot_Action_HealthBar(button)
     if not bar then return end
-    iconName = _G[bar:GetName().."Icon15"];
-    _,class = UnitClass(unit)
+    local iconName = _G[bar:GetName().."Icon15"]
+    local _,class = UnitClass(unit)
+    local _,_,_,alpha = bar:GetStatusBarColor()
+    iconName:SetAlpha(alpha or 1)
+    if class=="MONK" and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS.MONK then
+        iconName:SetTexture([[Interface\Glues\CharacterCreate\UI-CharacterCreate-Classes]])
+        iconName:SetTexCoord(unpack(CLASS_ICON_TCOORDS.MONK))
+        return
+    end
     ciCol, ciRow = unpack(HealBot_ClassIconCoord[class] or HealBot_ClassIconCoord.DEFAULT);
     left, top = (ciRow-1)*0.25,(ciCol-1)*0.25;
     iconName:SetTexture([[Interface\AddOns\HealBot\Images\icon_class.tga]]);
@@ -626,9 +632,10 @@ local HealBot_randomClCol = { [1] = { [1] = 1.0, [2] = 0.49, [3] = 0.04, },
                              [8] = { [1] = 0.58, [2] = 0.51, [3] = 0.79, },
                              [9] = { [1] = 0.78, [2] = 0.04, [3] = 0.04, },
                              [10] = { [1] = 0.78, [2] = 0.61, [3] = 0.43, },
+                             [11] = { [1] = 0, [2] = 1, [3] = 0.59, },
                             }
 function HealBot_Panel_RandomClassColour()
-    HealBot_randomN=random(1, 10)
+    HealBot_randomN=random(1, #HealBot_randomClCol)
     return HealBot_randomClCol[HealBot_randomN][1],HealBot_randomClCol[HealBot_randomN][2],HealBot_randomClCol[HealBot_randomN][3]
 end
 
@@ -676,7 +683,7 @@ end
 
 function HealBot_Panel_PanelChanged(showHeaders)
 
-    local nraid=GetNumRaidMembers();
+    local nraid = IsInRaid() and GetNumGroupMembers() or 0
     local MyHealTargets=nil
     numHeaders = 0
     TempMaxH=9;
@@ -724,14 +731,14 @@ function HealBot_Panel_PanelChanged(showHeaders)
     if HealBot_retHealBot_UseCrashProtection() and Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin]==1 then
         if nraid==0 and not UnitExists("player2") then
             HealBot_cpData["mName"]=HealBot_Config.CrashProtMacroName
-            HealBot_cpData["body0"]=GetMacroBody(HealBot_cpData["mName"].."_0")
+            HealBot_cpData["body0"]=HealBot_cpRead(0)
             if HealBot_cpData["body0"] and strsub(HealBot_cpData["body0"],1,5)~="Clean" then
                 t=tonumber(strsub(HealBot_cpData["body0"],1,1))
-                if t>0 and t<5 then
+                if t and t>0 and t<5 then
                     x=true
                     HealBot_cpData["numMacros"]=t
                     for j=1,t do
-                        HealBot_cpData["body"..j]=GetMacroBody(HealBot_cpData["mName"].."_"..j)
+                        HealBot_cpData["body"..j]=HealBot_cpRead(j)
                         if not HealBot_cpData["body"..j] or strlen(HealBot_cpData["body"..j])<14 then
                             x=false
                         end
@@ -777,18 +784,22 @@ function HealBot_Panel_PanelChanged(showHeaders)
     else
         HealBot_cpOn=false
         if nraid>0 then
-            for j=1,40 do
+            for j=1,nraid do
                 xUnit = "raid"..j;
                 if UnitExists(xUnit) then
                     xGUID=UnitGUID(xUnit)
                     _, _, subgroup, _, _, _, _, online, _, role, _ = GetRaidRosterInfo(j);
-                    HealBot_GroupGUID[xGUID]=subgroup
-                    if role then
-                        if string.lower(role)=="mainassist" then
-                            HealBot_unitRole[xGUID]=hbRole[HEALBOT_MAINASSIST]
-                        elseif string.lower(role)=="maintank" then
-                            HealBot_unitRole[xGUID]=hbRole[HEALBOT_MAINTANK]
-                        end
+                    HealBot_GroupGUID[xGUID]=subgroup or 1
+                    local assigned = UnitGroupRolesAssigned(xUnit)
+                    if role=="MAINTANK" or assigned=="TANK" then
+                        HealBot_unitRole[xGUID]=hbRole[HEALBOT_MAINTANK]
+                        HealBot_addExtraTank(xGUID)
+                    elseif role=="MAINASSIST" then
+                        HealBot_unitRole[xGUID]=hbRole[HEALBOT_MAINASSIST]
+                    elseif assigned=="HEALER" then
+                        HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORD_HEALER]
+                    elseif assigned=="DAMAGER" then
+                        HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORD_DPS]
                     else
                         HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORDS_UNKNOWN]
                     end
@@ -802,13 +813,13 @@ function HealBot_Panel_PanelChanged(showHeaders)
                 if UnitExists(xUnit) then
                     xGUID=HealBot_UnitGUID(xUnit)
                     HealBot_GroupGUID[xGUID]=1
-                    isTank, isHeal, isDPS = UnitGroupRolesAssigned(xUnit)
-                    if isTank then
+                    local assigned = UnitGroupRolesAssigned(xUnit)
+                    if assigned=="TANK" then
                         HealBot_unitRole[xGUID]=hbRole[HEALBOT_MAINTANK]
                         HealBot_addExtraTank(xGUID)
-                    elseif isHeal then
+                    elseif assigned=="HEALER" then
                         HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORD_HEALER]
-                    elseif isDPS then
+                    elseif assigned=="DAMAGER" then
                         HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORD_DPS]
                     else
                         HealBot_unitRole[xGUID]=hbRole[HEALBOT_WORDS_UNKNOWN]
@@ -1117,8 +1128,8 @@ function HealBot_Panel_PanelChanged(showHeaders)
                 if not HealBot_BottomAnchors then HeaderPos[i+1] = HEALBOT_OPTIONS_EMERGENCYHEALS end
                 numHeaders=numHeaders+1;
             end
+            subgroup = 1
             if Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==1 then
-                subgroup = 1;
                 if nraid>0 then
                     z=0
                     for j=1,40 do
@@ -1247,9 +1258,9 @@ function HealBot_Panel_PanelChanged(showHeaders)
                             end
                         end
                         if UnitExists(xUnit) and xGUID then
-                            if HealBot_TrackNames[xGUID] then
+                            if not HealBot_TrackNames[xGUID] then
                                 class,classEN=UnitClass(xUnit)
-                                if Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][subgroup] and class and HealBot_EmergInc[strsub(classEN,1,4)]==1 then
+                                if Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][subgroup] and classEN and HealBot_EmergInc[strsub(classEN,1,4)]==1 then
                                     if Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]==1 then
                                         order[xUnit] = uName;
                                     elseif Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]==2 then
@@ -1299,7 +1310,7 @@ function HealBot_Panel_PanelChanged(showHeaders)
                         uName=UnitName(xUnit);
                         if UnitExists(xUnit) then
                             if not HealBot_TrackNames[xGUID] then
-                                if Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][subgroup] and HealBot_EmergInc[strsub(classEN,1,4)]==1 then
+                                if Healbot_Config_Skins.ExtraIncGroup[Healbot_Config_Skins.Current_Skin][subgroup] and classEN and HealBot_EmergInc[strsub(classEN,1,4)]==1 then
                                     if Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]==1 then
                                         order[xUnit] = uName;
                                     elseif Healbot_Config_Skins.ExtraOrder[Healbot_Config_Skins.Current_Skin]==2 then
@@ -1696,13 +1707,17 @@ function HealBot_Panel_PanelChanged(showHeaders)
         end
 
         if Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin]==1 and not HealBot_IsFighting then
-            HealBot_cpData["mName"]=HealBot_Config.CrashProtMacroName
+            if HealBot_cpData["mName"] ~= HealBot_Config.CrashProtMacroName then
+                HealBot_cpData = {mName=HealBot_Config.CrashProtMacroName}
+            end
             j=0
             k=1
             t=HealBot_cpData["body1"]
             HealBot_cpData["body1"]=""
             table.foreach(HealBot_Action_HealButtons, function (x,xButton)
-                if UnitName(xButton.unit) then
+                local label = UnitName(xButton.unit)
+                local unit = label and HealBot_cpsUnit(xButton.unit,nil)
+                if unit and (k < 4 or j < 10) then
                     j=j+1
                     if j>10 then 
                         if HealBot_cpData["body"..k]~=t then HealBot_Panel_cpSave(k) end
@@ -1711,16 +1726,14 @@ function HealBot_Panel_PanelChanged(showHeaders)
                         t=HealBot_cpData["body"..k]
                         HealBot_cpData["body"..k]=""
                     end
-                    if k<5 then
-                        xUnit=HealBot_cpsUnit(xButton.unit,nil)
-                        if xUnit then
-                            if UnitGUID(xButton.unit) then
-                                xGUID=strsub(UnitGUID(xButton.unit),3)
-                                HealBot_cpData["body"..k]=HealBot_cpData["body"..k]..strsub(UnitName(xButton.unit),1,3)..":"..xUnit..":"..xGUID..":"
-                            else
-                                Delay_RecalcParty=1
-                            end
-                        end
+                    local unitId = UnitGUID(xButton.unit)
+                    if unitId then
+                        label = string.utf8sub(label,1,3)
+                        if #label > 4 then label = string.utf8sub(label,1,2) end
+                        if #label > 4 then label = string.utf8sub(label,1,1) end
+                        HealBot_cpData["body"..k]=HealBot_cpData["body"..k]..label..":"..unit..":"..strsub(unitId,3)..":"
+                    else
+                        Delay_RecalcParty=1
                     end
                 end
             end)

@@ -13,8 +13,8 @@
 						TitanPanelButton_OnLoad(self);
 					</OnLoad>
 					<OnClick>
-						TitalPanelHealBotButton_OnClick(self, arg1);
-						TitanPanelButton_OnClick(self, arg1);
+						TitanPanelHealBotButton_OnClick(self, button)
+						TitanPanelButton_OnClick(self, button)
 					</OnClick>
                 </Scripts>
 			</Button>

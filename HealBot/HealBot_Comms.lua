@@ -18,26 +18,24 @@ local HBclient=nil
 local HB_errtext=nil
 
 function HealBot_Comms_SendAddonMsg(addon_id, msg, aType, pName)
-    if aType==1 then
-        SendAddonMessage(addon_id, msg, "BATTLEGROUND" );
-    elseif aType==2 then
-        SendAddonMessage(addon_id, msg, "RAID" );
-    elseif aType==3 then
-        SendAddonMessage(addon_id, msg, "PARTY" );
-    elseif aType==4 and pName then
+    if aType and aType<=3 and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        SendAddonMessage(addon_id, msg, "INSTANCE_CHAT")
+    elseif aType==2 and IsInRaid() then
+        SendAddonMessage(addon_id, msg, "RAID")
+    elseif aType==3 and IsInGroup() then
+        SendAddonMessage(addon_id, msg, "PARTY")
+    elseif aType==4 and pName and pName~=HealBot_PlayerName then
         SendAddonMessage(addon_id, msg, "WHISPER", pName );
-    elseif aType==5 then
+    elseif aType==5 and IsInGuild() then
         SendAddonMessage(addon_id, msg, "GUILD" );
     end
   --  HealBot_AddDebug("addon msg="..msg)
 end
 
 function HealBot_Comms_GetChan(chan)
-    if GetChannelName(chan)>0 then
-        return GetChannelName(chan);
-    else
-        return nil;
-    end
+    if type(chan)~="string" or not chan:find("%S") then return end
+    local id = GetChannelName(strtrim(chan))
+    if id and id>0 then return id end
 end
 
 function HealBot_Comms_Info()
@@ -179,7 +177,7 @@ function HealBot_Comms_Zone()
     elseif HealBotAddonMsgType==4 then
         HealBot_AddChat(HEALBOT_CHAT_ADDONID.."AddonComms=WHISPER")
     end
-    HealBot_AddChat(HEALBOT_CHAT_ADDONID.."#Raid="..GetNumRaidMembers().."   #Party="..GetNumPartyMembers())
+    HealBot_AddChat(HEALBOT_CHAT_ADDONID.."#Raid="..(IsInRaid() and GetNumGroupMembers() or 0).."   #Party="..GetNumSubgroupMembers())
 end
 
 local mult = 0
@@ -276,7 +274,3 @@ function HealBot_ErrorsIn(msg,id)
         ShowUIPanel(HealBot_Error)
     end
 end
-
-
-
-  

@@ -36,7 +36,7 @@ HEALBOT_PURIFICATION_POTION     = "Poci\195\179n de purificaci\195\179n";
 HEALBOT_ANTI_VENOM              = "Contraveneno";
 HEALBOT_POWERFUL_ANTI_VENOM     = "Contraveneno fuerte";
 HEALBOT_ELIXIR_OF_POISON_RES    = "Elixir de resistencia al veneno";
-HEALBOT_STONEFORM		= GetSpellInfo(20594);
+HEALBOT_STONEFORM		= GetSpellInfo(20594) or HEALBOT_STONEFORM;
 
 HEALBOT_GIFT_OF_THE_NAARU   = "Ofrenda de los naaru";
 
@@ -71,7 +71,7 @@ HEALBOT_POWER_INFUSION          = "Infusi\195\179n de poder";
 HEALBOT_POWER_WORD_FORTITUDE    = "Palabra de poder: entereza";
 HEALBOT_PRAYER_OF_FORTITUDE     = "Rezo de entereza";
 HEALBOT_DIVINE_SPIRIT           = "Esp\195\173ritu divino";
-HEALBOT_GUARDIAN_SPIRIT		= GetSpellInfo(47788);
+HEALBOT_GUARDIAN_SPIRIT		= GetSpellInfo(47788) or HEALBOT_GUARDIAN_SPIRIT;
 HEALBOT_PRAYER_OF_SPIRIT        = "Rezo de esp\195\173ritu";
 HEALBOT_SHADOW_PROTECTION       = "Protecci\195\179n contra las Sombras";
 HEALBOT_PRAYER_OF_SHADOW_PROTECTION = "Rezo de Protecci\195\179n contra las Sombras";
@@ -169,9 +169,9 @@ HEALBOT_FIR_AURA                = "Aura de Resistencia al Fuego"
 HEALBOT_CRUSADER_AURA           = "Aura de cruzado"
 HEALBOT_SANCTITY_AURA           = "Aura de santidad"
 
-HEALBOT_BONE_SHIELD		=	GetSpellInfo(49222);
+HEALBOT_BONE_SHIELD		=	GetSpellInfo(49222) or HEALBOT_BONE_SHIELD;
 
-HEALBOT_INTERVENE		= GetSpellInfo(3411);
+HEALBOT_INTERVENE		= GetSpellInfo(3411) or HEALBOT_INTERVENE;
 HEALBOT_VIGILANCE           = "Vigilancia"
 
 HEALBOT_A_MONKEY            = "Aspecto del mono"
@@ -238,7 +238,7 @@ HEALBOT_DEBUFF_DREAMLESS_SLEEP  = "Letargo sin sue\195\177os";
 HEALBOT_DEBUFF_GREATER_DREAMLESS = "Letargo sin sue\195\177or superior";
 HEALBOT_DEBUFF_MAJOR_DREAMLESS  = "Letargo sin sue\195\177os sublime";
 HEALBOT_DEBUFF_FROST_SHOCK      = "Choque de Escarcha"
-HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788)
+HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788) or HEALBOT_DEBUFF_WEAKENED_SOUL
 
 HEALBOT_RANK_1              = "(Rango 1)";
 HEALBOT_RANK_2              = "(Rango 2)";

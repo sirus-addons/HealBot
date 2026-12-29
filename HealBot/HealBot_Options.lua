@@ -69,6 +69,7 @@ local HealBot_Options_BuffTxt_List = {
     HEALBOT_OPTIONS_MYTARGET,
     HEALBOT_FOCUS,
 	HEALBOT_SORTBY_NAME,
+    HEALBOT_MONK,
 }
 
 local HealBot_Buff_Spells_Total_List = {
@@ -194,7 +195,11 @@ local HealBot_Buff_Spells_Class_List={}
 local HealBot_Buff_Spells_List ={}
 
 function HealBot_Options_InitBuffClassList()
-    HealBot_Buff_Spells_Class_List = HealBot_Buff_Spells_Total_List[strsub(HealBot_PlayerClassEN,1,4)] or {}
+    if HealBot_PlayerClassEN=="MONK" then
+        HealBot_Buff_Spells_Class_List=HealBot_Monk.spells(HealBot_Monk.buffs)
+    else
+        HealBot_Buff_Spells_Class_List = HealBot_Buff_Spells_Total_List[strsub(HealBot_PlayerClassEN,1,4)] or {}
+    end
     table.sort (HealBot_Buff_Spells_Class_List)
 end
 
@@ -620,6 +625,7 @@ function HealBot_Options_setNewSkin(newSkinName)
     if not HealBot_Config.SkinDefault[newSkinName] then HealBot_Config.SkinDefault[newSkinName] = 1 end
     Healbot_Config_Skins.AggroAlertLevel[newSkinName] = Healbot_Config_Skins.AggroAlertLevel[Healbot_Config_Skins.Current_Skin]
     Healbot_Config_Skins.ShowIncHeals[newSkinName] = Healbot_Config_Skins.ShowIncHeals[Healbot_Config_Skins.Current_Skin]
+    Healbot_Config_Skins.ShowAbsorbs[newSkinName] = Healbot_Config_Skins.ShowAbsorbs[Healbot_Config_Skins.Current_Skin]
     Healbot_Config_Skins.incHealDur[newSkinName] = { D = 5, H = 3, C = 3 }
     Healbot_Config_Skins.ExtraIncGroup[newSkinName] = {[1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true}
     Healbot_Config_Skins.ActionLocked[newSkinName] = Healbot_Config_Skins.ActionLocked[Healbot_Config_Skins.Current_Skin]
@@ -805,6 +811,7 @@ function HealBot_Options_DeleteSkin_OnClick(self)
         HealBot_Config.SkinDefault[hbDelSkinName] = nil
         Healbot_Config_Skins.AggroAlertLevel[hbDelSkinName] = nil
         Healbot_Config_Skins.ShowIncHeals[hbDelSkinName] = nil
+        Healbot_Config_Skins.ShowAbsorbs[hbDelSkinName] = nil
         Healbot_Config_Skins.incHealDur[hbDelSkinName] = nil
         Healbot_Config_Skins.ExtraIncGroup[hbDelSkinName] = nil
         Healbot_Config_Skins.ActionLocked[hbDelSkinName] = nil
@@ -833,7 +840,7 @@ function HealBot_Options_DeleteSkin_OnClick(self)
 end
 
 function HealBot_Options_CrashProt_OnClick(self)
-    Healbot_Config_Skins.CrashProt[HealBot_Options_CurCPSkins["Crash"]]=self:GetChecked() or 0
+    Healbot_Config_Skins.CrashProt[HealBot_Options_CurCPSkins["Crash"]]=self:GetChecked() and 1 or 0
     HealBot_useCrashProtection()
     if Delay_RecalcParty==0 then Delay_RecalcParty=1; end
 end
@@ -844,19 +851,16 @@ function HealBot_Options_CombatProt_OnClick(self)
 end
 
 function HealBot_Options_CrashProt_OnTextChanged(self)
-    text = self:GetText()
+    local text = self:GetText()
+    if text == HealBot_Config.CrashProtMacroName then return end
     if strlen(text)<1 or strlen(text)>14 then
         HealBot_AddChat(HEALBOT_CHAT_ADDONID..HEALBOT_CP_MACRO_LEN)
-        HealBot_Options_CrashProtEditBox:SetText(HealBot_Config.CrashProtMacroName)
+        self:SetText(HealBot_Config.CrashProtMacroName)
     else
-        if text~=HealBot_Config.CrashProtMacroName then
-            DeleteMacro(HealBot_Config.CrashProtMacroName.."_0")
-            DeleteMacro(HealBot_Config.CrashProtMacroName.."_1")
-            DeleteMacro(HealBot_Config.CrashProtMacroName.."_2")
-            DeleteMacro(HealBot_Config.CrashProtMacroName.."_3")
-            DeleteMacro(HealBot_Config.CrashProtMacroName.."_4")
+        HealBot_Config.CrashProtMacroName = text
+        if Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin] == 1 and Delay_RecalcParty == 0 then
+            Delay_RecalcParty = 1
         end
-        HealBot_Config.CrashProtMacroName = self:GetText()
     end
 end
 
@@ -1411,9 +1415,8 @@ end
 function HealBot_Options_AutoShow_OnClick(self)
     Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin] = self:GetChecked() or 0;
     HealBot_setOptions_Timer(80)
-    if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==0 and HealBot_Config.DisableHealBot==0 then
-        ShowUIPanel(HealBot_Action)
-    else
+    HealBot_Action_UpdateVisibility()
+    if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin] == 1 then
         HealBot_Action_Refresh(HealBot_PlayerGUID)
     end
 end
@@ -1456,7 +1459,8 @@ end
 
 function HealBot_Options_ShowClassOnBar_OnClick(self)
     if Healbot_Config_Skins.ShowRaidIcon[Healbot_Config_Skins.Current_Skin]==1 then HealBot_RaidTargetToggle(nil) end
-    Healbot_Config_Skins.ShowClassOnBar[Healbot_Config_Skins.Current_Skin] = self:GetChecked() or 0;
+    Healbot_Config_Skins.ShowClassOnBar[Healbot_Config_Skins.Current_Skin] = self:GetChecked() or 0
+    if Healbot_Config_Skins.ShowRaidIcon[Healbot_Config_Skins.Current_Skin]==1 then HealBot_RaidTargetToggle(true) end
     HealBot_setOptions_Timer(150)
     if Healbot_Config_Skins.ShowClassOnBar[Healbot_Config_Skins.Current_Skin]==0 then
         HealBot_Options_ShowClassOnBarType1:Disable();
@@ -1543,7 +1547,11 @@ end
 
 function HealBot_Options_EnableLibQuickHealth_OnClick(self)
     HealBot_Config.EnLibQuickHealth = self:GetChecked() or 0;
-    StaticPopup_Show ("HEALBOT_OPTIONS_RELOADUI");
+    if HealBot_Config.EnLibQuickHealth == 1 and HealBot_Config.DisableHealBot == 0 then
+        HealBot:RegisterEvent("UNIT_HEALTH_FREQUENT")
+    else
+        HealBot:UnregisterEvent("UNIT_HEALTH_FREQUENT")
+    end
 end
 
 function HealBot_Options_CPUProfiler_OnClick(self)
@@ -1797,6 +1805,7 @@ function HealBot_Options_EFClass_OnClick(self)
         HealBot_Config.EmergIncMelee[HEALBOT_WARLOCK] = HealBot_Options_EFClassWarlock:GetChecked() or 0;
         HealBot_Config.EmergIncMelee[HEALBOT_WARRIOR] = HealBot_Options_EFClassWarrior:GetChecked() or 0;
         HealBot_Config.EmergIncMelee[HEALBOT_DEATHKNIGHT] = HealBot_Options_EFClassDeathKnight:GetChecked() or 0;
+        HealBot_Config.EmergIncMelee[HEALBOT_MONK] = HealBot_Options_EFClassMonk:GetChecked() or 0;
     elseif HealBot_Config.EmergencyFClass==2 then
         HealBot_Config.EmergIncRange[HEALBOT_DRUID] = HealBot_Options_EFClassDruid:GetChecked() or 0;
         HealBot_Config.EmergIncRange[HEALBOT_HUNTER] = HealBot_Options_EFClassHunter:GetChecked() or 0;
@@ -1808,6 +1817,7 @@ function HealBot_Options_EFClass_OnClick(self)
         HealBot_Config.EmergIncRange[HEALBOT_WARLOCK] = HealBot_Options_EFClassWarlock:GetChecked() or 0;
         HealBot_Config.EmergIncRange[HEALBOT_WARRIOR] = HealBot_Options_EFClassWarrior:GetChecked() or 0;
         HealBot_Config.EmergIncRange[HEALBOT_DEATHKNIGHT] = HealBot_Options_EFClassDeathKnight:GetChecked() or 0;
+        HealBot_Config.EmergIncRange[HEALBOT_MONK] = HealBot_Options_EFClassMonk:GetChecked() or 0;
     elseif HealBot_Config.EmergencyFClass==3 then
         HealBot_Config.EmergIncHealers[HEALBOT_DRUID] = HealBot_Options_EFClassDruid:GetChecked() or 0;
         HealBot_Config.EmergIncHealers[HEALBOT_HUNTER] = HealBot_Options_EFClassHunter:GetChecked() or 0;
@@ -1819,6 +1829,7 @@ function HealBot_Options_EFClass_OnClick(self)
         HealBot_Config.EmergIncHealers[HEALBOT_WARLOCK] = HealBot_Options_EFClassWarlock:GetChecked() or 0;
         HealBot_Config.EmergIncHealers[HEALBOT_WARRIOR] = HealBot_Options_EFClassWarrior:GetChecked() or 0
         HealBot_Config.EmergIncHealers[HEALBOT_DEATHKNIGHT] = HealBot_Options_EFClassDeathKnight:GetChecked() or 0;
+        HealBot_Config.EmergIncHealers[HEALBOT_MONK] = HealBot_Options_EFClassMonk:GetChecked() or 0;
     elseif HealBot_Config.EmergencyFClass==4 then
         HealBot_Config.EmergIncCustom[HEALBOT_DRUID] = HealBot_Options_EFClassDruid:GetChecked() or 0;
         HealBot_Config.EmergIncCustom[HEALBOT_HUNTER] = HealBot_Options_EFClassHunter:GetChecked() or 0;
@@ -1830,6 +1841,7 @@ function HealBot_Options_EFClass_OnClick(self)
         HealBot_Config.EmergIncCustom[HEALBOT_WARLOCK] = HealBot_Options_EFClassWarlock:GetChecked() or 0;
         HealBot_Config.EmergIncCustom[HEALBOT_WARRIOR] = HealBot_Options_EFClassWarrior:GetChecked() or 0;
         HealBot_Config.EmergIncCustom[HEALBOT_DEATHKNIGHT] = HealBot_Options_EFClassDeathKnight:GetChecked() or 0;
+        HealBot_Config.EmergIncCustom[HEALBOT_MONK] = HealBot_Options_EFClassMonk:GetChecked() or 0;
     end
     if Delay_RecalcParty==0 then 
         Delay_RecalcParty=1; 
@@ -1900,6 +1912,12 @@ end
 
 function HealBot_Options_ShowIncomingHeals_OnClick(self)
     Healbot_Config_Skins.ShowIncHeals[Healbot_Config_Skins.Current_Skin] = self:GetChecked() or 0;
+    HealBot_Action_ResetActiveUnitStatus()
+end
+
+function HealBot_Options_ShowAbsorbs_OnClick(self)
+    Healbot_Config_Skins.ShowAbsorbs[Healbot_Config_Skins.Current_Skin] = self:GetChecked() or 0
+    HealBot_Action_ResetActiveUnitStatus()
 end
 
 function HealBot_Options_ShowDebuffWarning_OnClick(self)
@@ -2102,7 +2120,9 @@ end
 
 HealBot_Options_StorePrev["ShowClassOnBarType"]=-1
 function HealBot_Options_ShowClassOnBarType_OnClick(self,id)
-    if Healbot_Config_Skins.ShowRaidIcon[Healbot_Config_Skins.Current_Skin]==1 then HealBot_RaidTargetToggle(nil) end
+    local skin=Healbot_Config_Skins.Current_Skin
+    local refreshRaid=Healbot_Config_Skins.ShowRaidIcon[skin]==1 and Healbot_Config_Skins.ShowClassType[skin]~=id
+    if refreshRaid then HealBot_RaidTargetToggle(nil) end
     if HealBot_Options_StorePrev["ShowClassOnBarType"]==-1 then
         if Healbot_Config_Skins.ShowClassType[Healbot_Config_Skins.Current_Skin]==1 then
             HealBot_Options_StorePrev["ShowClassOnBarType"]=1
@@ -2112,7 +2132,8 @@ function HealBot_Options_ShowClassOnBarType_OnClick(self,id)
     end
     g=_G["HealBot_Options_ShowClassOnBarType"..HealBot_Options_StorePrev["ShowClassOnBarType"]]
     g:SetChecked(nil);
-    Healbot_Config_Skins.ShowClassType[Healbot_Config_Skins.Current_Skin] = id;
+    Healbot_Config_Skins.ShowClassType[skin] = id
+    if refreshRaid then HealBot_RaidTargetToggle(true) end
     if Healbot_Config_Skins.ShowClassType[Healbot_Config_Skins.Current_Skin]>0 then
         g=_G["HealBot_Options_ShowClassOnBarType"..Healbot_Config_Skins.ShowClassType[Healbot_Config_Skins.Current_Skin]]
         g:SetChecked(1);
@@ -2370,11 +2391,8 @@ end
 
 --------------------------------------------------------------------------------
 
-local HealComm = LibStub and LibStub("LibHealComm-4.0", true)
-if not HealComm then HEALBOT_OPTIONS_HEALCOMMUSELHC=HEALBOT_OPTIONS_HEALCOMMLHCNOTFOUND end
-
 local HealBot_Options_HealCommMethod_List = {
-    HEALBOT_OPTIONS_HEALCOMMUSELHC,
+    HEALBOT_NATIVE_INCOMING,
     HEALBOT_OPTIONS_HEALCOMMINTERNAL1,
     HEALBOT_OPTIONS_HEALCOMMINTERNAL2,
     HEALBOT_OPTIONS_HEALCOMMINTERNAL3,
@@ -2408,30 +2426,28 @@ function HealBot_Options_HealCommMethod_OnLoad(self)
 end
 
 function HealBot_Options_HealCommMethod_OnSelect(self)
-    x=HealBot_Config.HealCommMethod
+    local x=HealBot_Config.HealCommMethod
     HealBot_Config.HealCommMethod = self:GetID()
     HealBot_Options_HealCommMethod_Refresh(true)
     HealBot_Options_HealCommMethod_SetWarning()
+    if x ~= HealBot_Config.HealCommMethod then
+        HealBot_IncHeals_resetIncHeals()
+        HealBot_Action_ResetActiveUnitStatus()
+    end
     if (x>3 and HealBot_Config.HealCommMethod<4) or (x<4 and HealBot_Config.HealCommMethod>3) then
         HealBot_IncHeals_statusChanged()
     end
 end
 
 function HealBot_Options_HealCommMethod_SetWarning()
-    if HealComm then
-        if HealBot_Config.HealCommMethod>1 then
-            HealBot_NoLHC_Warning2:Show()
-        else
-            HealBot_NoLHC_Warning2:Hide()
-        end
-        HealBot_NoLHC_Warning:Hide()
-        HealBot_Options_incHealsDirectDur:Enable()
-        HealBot_Options_incHealsChanDur:Enable()
+    HealBot_Options_incHealsDirectDur:Disable()
+    HealBot_Options_incHealsChanDur:Disable()
+    if HealBot_Config.HealCommMethod == 1 then
+        HealBot_Options_incHealsHoTDur:Disable()
+        HealBot_IncomingInfo:SetText(HEALBOT_NATIVE_INCOMING_INFO)
     else
-        HealBot_NoLHC_Warning:Show()
-        HealBot_NoLHC_Warning2:Hide()
-        HealBot_Options_incHealsDirectDur:Disable()
-        HealBot_Options_incHealsChanDur:Disable()
+        HealBot_Options_incHealsHoTDur:Enable()
+        HealBot_IncomingInfo:SetText(HEALBOT_INTERNAL_INCOMING_INFO)
     end
 end
 
@@ -2702,6 +2718,7 @@ function HealBot_Options_EFClass_Reset()
         HealBot_Options_EFClassWarlock:SetChecked(HealBot_Config.EmergIncMelee[HEALBOT_WARLOCK]);
         HealBot_Options_EFClassWarrior:SetChecked(HealBot_Config.EmergIncMelee[HEALBOT_WARRIOR]);
         HealBot_Options_EFClassDeathKnight:SetChecked(HealBot_Config.EmergIncMelee[HEALBOT_DEATHKNIGHT]);
+        HealBot_Options_EFClassMonk:SetChecked(HealBot_Config.EmergIncMelee[HEALBOT_MONK]);
     elseif HealBot_Config.EmergencyFClass==2 then
         HealBot_Options_EFClassDruid:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_DRUID]);
         HealBot_Options_EFClassHunter:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_HUNTER]);
@@ -2713,6 +2730,7 @@ function HealBot_Options_EFClass_Reset()
         HealBot_Options_EFClassWarlock:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_WARLOCK]);
         HealBot_Options_EFClassWarrior:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_WARRIOR]);
         HealBot_Options_EFClassDeathKnight:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_DEATHKNIGHT]);
+        HealBot_Options_EFClassMonk:SetChecked(HealBot_Config.EmergIncRange[HEALBOT_MONK]);
     elseif HealBot_Config.EmergencyFClass==3 then
         HealBot_Options_EFClassDruid:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_DRUID]);
         HealBot_Options_EFClassHunter:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_HUNTER]);
@@ -2724,6 +2742,7 @@ function HealBot_Options_EFClass_Reset()
         HealBot_Options_EFClassWarlock:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_WARLOCK]);
         HealBot_Options_EFClassWarrior:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_WARRIOR]);
         HealBot_Options_EFClassDeathKnight:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_DEATHKNIGHT]);
+        HealBot_Options_EFClassMonk:SetChecked(HealBot_Config.EmergIncHealers[HEALBOT_MONK]);
     elseif HealBot_Config.EmergencyFClass==4 then
         HealBot_Options_EFClassDruid:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_DRUID]);
         HealBot_Options_EFClassHunter:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_HUNTER]);
@@ -2735,6 +2754,7 @@ function HealBot_Options_EFClass_Reset()
         HealBot_Options_EFClassWarlock:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_WARLOCK]);
         HealBot_Options_EFClassWarrior:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_WARRIOR]);
         HealBot_Options_EFClassDeathKnight:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_DEATHKNIGHT]);
+        HealBot_Options_EFClassMonk:SetChecked(HealBot_Config.EmergIncCustom[HEALBOT_MONK]);
     end
     if Delay_RecalcParty==0 then Delay_RecalcParty=1; end
 end
@@ -2924,6 +2944,13 @@ function HealBot_Options_SelectHealSpellsCombo_DropDown()
     end
 end
 
+local function currentSpellSelection(list,previous)
+    for index,name in ipairs(list) do
+        if name==previous then return name,index end
+    end
+    return list[1] or HEALBOT_TOOLTIP_NONE,1
+end
+
 function HealBot_Options_SelectHealSpellsCombo_DDlist()
     hbHealDDlist={}
     for j=1, getn(HealBot_Options_SelectHealSpellsCombo_List), 1 do
@@ -2931,7 +2958,13 @@ function HealBot_Options_SelectHealSpellsCombo_DDlist()
             table.insert(hbHealDDlist, HealBot_Options_SelectHealSpellsCombo_List[j])
         end
     end
+    if HealBot_PlayerClassEN=="MONK" then
+        HealBot_Monk.spells(HealBot_Monk.heals,hbHealDDlist)
+    end
     table.sort(hbHealDDlist)
+    if HealBot_PlayerClassEN=="MONK" then
+        hbHelpHealSelect,HealBot_SelectHealSpellsCombo=currentSpellSelection(hbHealDDlist,hbHelpHealSelect)
+    end
 end
 
 function HealBot_Options_SelectHealSpellsCombo_Initialize()
@@ -3019,14 +3052,21 @@ end
 function HealBot_Options_SelectOtherSpellsCombo_DDlist()
     hbOtherDDlist={}
     for j=1, getn(HealBot_Options_SelectOtherSpellsCombo_List), 1 do
-        if HealBot_GetSpellId(HealBot_Options_SelectOtherSpellsCombo_List[j]) then
-            table.insert(hbOtherDDlist,HealBot_Options_SelectOtherSpellsCombo_List[j])
+        local name=HealBot_Options_SelectOtherSpellsCombo_List[j]
+        if HealBot_GetSpellId(name) and not (HealBot_PlayerClassEN=="MONK" and HealBot_Monk.smart[name]) then
+            table.insert(hbOtherDDlist,name)
         end
     end
     for j=1, getn(HealBot_Buff_Spells_List), 1 do
         table.insert(hbOtherDDlist,HealBot_Buff_Spells_List[j])
     end
+    if HealBot_PlayerClassEN=="MONK" then
+        HealBot_Monk.spells(HealBot_Monk.other,hbOtherDDlist)
+    end
     table.sort(hbOtherDDlist)
+    if HealBot_PlayerClassEN=="MONK" then
+        hbHelpOtherSelect,HealBot_SelectOtherSpellsCombo=currentSpellSelection(hbOtherDDlist,hbHelpOtherSelect)
+    end
 end
 
 function HealBot_Options_SelectOtherSpellsCombo_Initialize()
@@ -3404,7 +3444,7 @@ function HealBot_Options_ActionBarsAnchor_OnSelect(self)
    -- HealBot_SetResetFlag("SOFT")
 end
 --------------------------------------------------------------------------------
-HealBot_Options_StorePrev["FilterHoTctlName"]=HEALBOT_DEATHKNIGHT
+HealBot_Options_StorePrev["FilterHoTctlName"]=select(2,UnitClass("player"))=="MONK" and HEALBOT_MONK or HEALBOT_DEATHKNIGHT
 
 local HealBot_Options_Class_HoTctlName_List = {
     [HEALBOT_GIFT_OF_THE_NAARU]="ALL",
@@ -3497,6 +3537,10 @@ local HealBot_Options_Class_HoTctlName_List = {
     [HEALBOT_PRIMEVAL_MOISTURE]=HEALBOT_SHAMAN,
     [HEALBOT_ICE_BLOCK]=HEALBOT_MAGE,
 }
+
+for name in pairs(HealBot_Monk.auras) do
+    HealBot_Options_Class_HoTctlName_List[name]=HEALBOT_MONK
+end
 
 local HoTctlName_List={}
 function HealBot_Options_Class_HoTctlName_genList()
@@ -3613,6 +3657,7 @@ local HealBot_Options_FilterHoTctl_List = {
     HEALBOT_MAGE,
     HEALBOT_ROGUE,
     HEALBOT_WARLOCK,
+    HEALBOT_MONK,
     HEALBOT_NEW_ITEMS,
 }
 
@@ -3625,6 +3670,10 @@ function HealBot_Options_FilterHoTctl_DropDown()
             info[x]=nil;
         end
         info.text = HealBot_Options_FilterHoTctl_List[j];
+        info.value = info.text
+        if HealBot_Options_StorePrev["FilterHoTctlName"]==info.text then
+            HealBot_Options_StorePrev["FilterHoTctlID"]=j
+        end
         info.func = HealBot_Options_FilterHoTctl_OnSelect;
         UIDropDownMenu_AddButton(info);
     end
@@ -3765,6 +3814,7 @@ local HealBot_Options_EmergencyFilter_List = {
     HEALBOT_CLASSES_RANGES,
     HEALBOT_CLASSES_HEALERS,
     HEALBOT_CLASSES_CUSTOM,
+    HEALBOT_MONK,
 }
 
 function HealBot_Options_EmergencyFilter_DropDown()
@@ -3812,6 +3862,7 @@ function HealBot_Options_EmergencyFilter_Reset()
     HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = 0;
     HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = 0;
     HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = 0;
+    HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = 0;
     if Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==1 then
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DRUID]] = 1;
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_HUNTER]] = 1;
@@ -3823,6 +3874,7 @@ function HealBot_Options_EmergencyFilter_Reset()
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = 1;
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = 1;
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = 1;
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = 1;
     elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==2 then
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DRUID]] = 1;
     elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==3 then
@@ -3854,6 +3906,7 @@ function HealBot_Options_EmergencyFilter_Reset()
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = HealBot_Config.EmergIncMelee[HEALBOT_WARLOCK];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = HealBot_Config.EmergIncMelee[HEALBOT_WARRIOR];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = HealBot_Config.EmergIncMelee[HEALBOT_DEATHKNIGHT];
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = HealBot_Config.EmergIncMelee[HEALBOT_MONK];
     elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==13 then
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DRUID]] = HealBot_Config.EmergIncRange[HEALBOT_DRUID];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_HUNTER]] = HealBot_Config.EmergIncRange[HEALBOT_HUNTER];
@@ -3865,6 +3918,7 @@ function HealBot_Options_EmergencyFilter_Reset()
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = HealBot_Config.EmergIncRange[HEALBOT_WARLOCK];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = HealBot_Config.EmergIncRange[HEALBOT_WARRIOR];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = HealBot_Config.EmergIncRange[HEALBOT_DEATHKNIGHT];
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = HealBot_Config.EmergIncRange[HEALBOT_MONK];
     elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==14 then
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DRUID]] = HealBot_Config.EmergIncHealers[HEALBOT_DRUID];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_HUNTER]] = HealBot_Config.EmergIncHealers[HEALBOT_HUNTER];
@@ -3876,6 +3930,7 @@ function HealBot_Options_EmergencyFilter_Reset()
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = HealBot_Config.EmergIncHealers[HEALBOT_WARLOCK];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = HealBot_Config.EmergIncHealers[HEALBOT_WARRIOR];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = HealBot_Config.EmergIncHealers[HEALBOT_DEATHKNIGHT];
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = HealBot_Config.EmergIncHealers[HEALBOT_MONK];
     elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==15 then
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DRUID]] = HealBot_Config.EmergIncCustom[HEALBOT_DRUID];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_HUNTER]] = HealBot_Config.EmergIncCustom[HEALBOT_HUNTER];
@@ -3887,6 +3942,9 @@ function HealBot_Options_EmergencyFilter_Reset()
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARLOCK]] = HealBot_Config.EmergIncCustom[HEALBOT_WARLOCK];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_WARRIOR]] = HealBot_Config.EmergIncCustom[HEALBOT_WARRIOR];
         HealBot_EmergInc[HealBot_Class_En[HEALBOT_DEATHKNIGHT]] = HealBot_Config.EmergIncCustom[HEALBOT_DEATHKNIGHT];
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = HealBot_Config.EmergIncCustom[HEALBOT_MONK];
+    elseif Healbot_Config_Skins.EmergIncMonitor[Healbot_Config_Skins.Current_Skin]==16 then
+        HealBot_EmergInc[HealBot_Class_En[HEALBOT_MONK]] = 1;
     end
 
     if Delay_RecalcParty==0 then 
@@ -4038,10 +4096,11 @@ function HealBot_Options_Set_Current_Skin(newSkin)
             if not hbFoundSkin then
                 HealBot_AddChat(HEALBOT_CHAT_ADDONID..HEALBOT_CHAT_CHANGESKINERR1..newSkin)
                 if hbValidSkins then HealBot_AddChat(HEALBOT_CHAT_ADDONID..HEALBOT_CHAT_CHANGESKINERR2..hbValidSkins) end
-            elseif Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==0 and HealBot_Config.DisableHealBot==0 then
-                ShowUIPanel(HealBot_Action)
             else
-                HealBot_Action_Refresh(HealBot_PlayerGUID)
+                HealBot_Action_UpdateVisibility()
+                if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin] == 1 then
+                    HealBot_Action_Refresh(HealBot_PlayerGUID)
+                end
             end
             HealBot_setOptions_Timer(180)
         elseif HealBot_Config.Skin_ID>0 and HealBot_Config.Current_Skin and Healbot_Config_Skins.bheight[HealBot_Config.Current_Skin] then 
@@ -4410,6 +4469,7 @@ function HealBot_Options_BuildSkinSendMsg(skinName, partID)
         ssMsg=ssMsg.."!"..Healbot_Config_Skins.ShowRaidIconSquare[skinName]
         ssMsg=ssMsg.."!"..Healbot_Config_Skins.ShowRaidIconCross[skinName]
         ssMsg=ssMsg.."!"..Healbot_Config_Skins.ShowRaidIconSkull[skinName]
+        ssMsg=ssMsg.."!"..(Healbot_Config_Skins.ShowAbsorbs[skinName] or 1)
     elseif partID==7 then
         ssMsg=Healbot_Config_Skins.HoTx2Bar[skinName]
         ssMsg=ssMsg.."!"..Healbot_Config_Skins.ShowIconTextCountSelfCast[skinName]
@@ -4592,7 +4652,7 @@ function HealBot_Options_BuildSkinRecMsg(skinName, partID, msg)
         tmpMsg[1],   tmpMsg[2],  tmpMsg[3],  tmpMsg[4],  tmpMsg[5],  tmpMsg[6],  tmpMsg[7],  tmpMsg[8],  tmpMsg[9], tmpMsg[10],
         tmpMsg[11], tmpMsg[12], tmpMsg[13], tmpMsg[14], tmpMsg[15], tmpMsg[16], tmpMsg[17], tmpMsg[18], tmpMsg[19], tmpMsg[20],
         tmpMsg[21], tmpMsg[22], tmpMsg[23], tmpMsg[24], tmpMsg[25], tmpMsg[26], tmpMsg[27], tmpMsg[28], tmpMsg[29], tmpMsg[30],
-        tmpMsg[31], tmpMsg[32], tmpMsg[33] = string.split("!", msg)
+        tmpMsg[31], tmpMsg[32], tmpMsg[33], tmpMsg[34] = string.split("!", msg)
         Healbot_Config_Skins.CastNotifyResOnly[skinName] = tonumber(tmpMsg[1])
         Healbot_Config_Skins.ShowIncHeals[skinName] = tonumber(tmpMsg[2])
         Healbot_Config_Skins.incHealDur[skinName] = { D = tonumber(tmpMsg[3]), H = tonumber(tmpMsg[4]), C = tonumber(tmpMsg[5]) }
@@ -4625,6 +4685,7 @@ function HealBot_Options_BuildSkinRecMsg(skinName, partID, msg)
         Healbot_Config_Skins.ShowRaidIconSquare[skinName] = tonumber(tmpMsg[31])
         Healbot_Config_Skins.ShowRaidIconCross[skinName] = tonumber(tmpMsg[32])
         Healbot_Config_Skins.ShowRaidIconSkull[skinName] = tonumber(tmpMsg[33])
+        Healbot_Config_Skins.ShowAbsorbs[skinName] = tonumber(tmpMsg[34]) or Healbot_Config_Skins.ShowIncHeals[skinName]
     elseif partID==7 then
          tmpMsg[1],  tmpMsg[2],  tmpMsg[3],  tmpMsg[4],  tmpMsg[5],  tmpMsg[6],  tmpMsg[7],  tmpMsg[8],  tmpMsg[9], tmpMsg[10],
          tmpMsg[11],  tmpMsg[12],  tmpMsg[13],  tmpMsg[14], tmpMsg[15], tmpMsg[16], tmpMsg[17], tmpMsg[18], tmpMsg[19], tmpMsg[20],
@@ -5497,6 +5558,7 @@ local HealBot_Options_ComboClass_List = {
     HEALBOT_PALADIN,
     HEALBOT_PRIEST,
     HEALBOT_SHAMAN,
+    HEALBOT_MONK,
 }
 
 local HealBot_Debuff_Item_List = {
@@ -5512,6 +5574,7 @@ local HealBot_Debuff_RangeWarning_List = {
     HEALBOT_SPELL_RANGE,
 }
 function HealBot_Options_GetDebuffSpells_List(class)
+    if class=="MONK" then return HealBot_Monk.spells({115450}) end
     return HealBot_Debuff_Spells[class] or {}
 end
 
@@ -5936,6 +5999,7 @@ end
 
 local combo=nil
 local button=nil
+local refreshingCombo=false
 function HealBot_Options_ComboClass_Text()
     button = HealBot_Options_ComboClass_Button(HealBot_Options_ComboButtons_Button)
     if HealBot_ActionBarsCombo==1 then
@@ -5944,12 +6008,14 @@ function HealBot_Options_ComboClass_Text()
         combo = HealBot_Config.DisabledKeyCombo;
     end
     if combo then
+        refreshingCombo=true
         HealBot_Options_Click:SetText(combo[button..HealBot_Config.CurrentSpec] or "")
         HealBot_Options_Shift:SetText(combo["Shift"..button..HealBot_Config.CurrentSpec] or "")
         HealBot_Options_Ctrl:SetText(combo["Ctrl"..button..HealBot_Config.CurrentSpec] or "")
         HealBot_Options_Alt:SetText(combo["Alt"..button..HealBot_Config.CurrentSpec] or "")
         HealBot_Options_AltShift:SetText(combo["Alt-Shift"..button..HealBot_Config.CurrentSpec] or "")
         HealBot_Options_CtrlShift:SetText(combo["Ctrl-Shift"..button..HealBot_Config.CurrentSpec] or "")
+        refreshingCombo=false
     end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledSpellTarget;
@@ -6453,6 +6519,12 @@ local usable=nil
 local HealBot_DebuffWatchTargetSpell=nil
 local FirstDebuffLoad=true
 function HealBot_Options_Debuff_Reset()
+    if HealBot_PlayerClassEN=="MONK" then
+        local name=GetSpellInfo(115450)
+        if name then
+            HealBot_Debuff_Types[name]=HealBot_Monk.spell(115450) and {HEALBOT_DISEASE_en,HEALBOT_POISON_en} or nil
+        end
+    end
     HealBot_DebuffWatchTarget[HEALBOT_DISEASE_en] = {HEALBOT_DISEASE_en = {}};
     HealBot_DebuffWatchTarget[HEALBOT_POISON_en] = {HEALBOT_POISON_en = {}};
     HealBot_DebuffWatchTarget[HEALBOT_MAGIC_en] = {HEALBOT_MAGIC_en = {}};
@@ -6539,6 +6611,9 @@ function HealBot_Options_Debuff_Reset()
                         if HealBot_Config.EmergIncMelee[HEALBOT_DEATHKNIGHT]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                         end
+                        if HealBot_Config.EmergIncMelee[HEALBOT_MONK]==1 then
+                            HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                        end
                     elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==16 then
                         if HealBot_Config.EmergIncRange[HEALBOT_DRUID]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DRUID]]=true;
@@ -6569,6 +6644,9 @@ function HealBot_Options_Debuff_Reset()
                         end
                         if HealBot_Config.EmergIncRange[HEALBOT_DEATHKNIGHT]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
+                        end
+                        if HealBot_Config.EmergIncRange[HEALBOT_MONK]==1 then
+                            HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
                         end
                     elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==17 then
                         if HealBot_Config.EmergIncHealers[HEALBOT_DRUID]==1 then
@@ -6601,6 +6679,9 @@ function HealBot_Options_Debuff_Reset()
                         if HealBot_Config.EmergIncHealers[HEALBOT_DEATHKNIGHT]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                         end
+                        if HealBot_Config.EmergIncHealers[HEALBOT_MONK]==1 then
+                            HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                        end
                     elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==18 then
                         if HealBot_Config.EmergIncCustom[HEALBOT_DRUID]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DRUID]]=true;
@@ -6632,6 +6713,9 @@ function HealBot_Options_Debuff_Reset()
                         if HealBot_Config.EmergIncCustom[HEALBOT_DEATHKNIGHT]==1 then
                             HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                         end
+                        if HealBot_Config.EmergIncCustom[HEALBOT_MONK]==1 then
+                            HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                        end
                     elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==19 then
                         HealBot_DebuffWatchTargetSpell["PvP"]=true
                     elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==20 then
@@ -6643,6 +6727,8 @@ function HealBot_Options_Debuff_Reset()
 					elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==23 then
 						HealBot_DebuffWatchTargetSpell["Name"]=true
                         if not FirstDebuffLoad then HealBot_Options_Get_deBuffWatchGUID(sName, "Debuff", k) end
+                    elseif DebuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==24 then
+                        HealBot_DebuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
                     end        
                 end)
             end
@@ -6755,6 +6841,9 @@ function HealBot_Options_Buff_Reset()
                     if HealBot_Config.EmergIncMelee[HEALBOT_DEATHKNIGHT]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                     end
+                    if HealBot_Config.EmergIncMelee[HEALBOT_MONK]==1 then
+                        HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                    end
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==16 then
                     if HealBot_Config.EmergIncRange[HEALBOT_DRUID]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DRUID]]=true;
@@ -6785,6 +6874,9 @@ function HealBot_Options_Buff_Reset()
                     end
                     if HealBot_Config.EmergIncRange[HEALBOT_DEATHKNIGHT]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
+                    end
+                    if HealBot_Config.EmergIncRange[HEALBOT_MONK]==1 then
+                        HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
                     end
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==17 then
                     if HealBot_Config.EmergIncHealers[HEALBOT_DRUID]==1 then
@@ -6817,6 +6909,9 @@ function HealBot_Options_Buff_Reset()
                     if HealBot_Config.EmergIncHealers[HEALBOT_DEATHKNIGHT]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                     end
+                    if HealBot_Config.EmergIncHealers[HEALBOT_MONK]==1 then
+                        HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                    end
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==18 then
                     if HealBot_Config.EmergIncCustom[HEALBOT_DRUID]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DRUID]]=true;
@@ -6848,6 +6943,9 @@ function HealBot_Options_Buff_Reset()
                     if HealBot_Config.EmergIncCustom[HEALBOT_DEATHKNIGHT]==1 then
                         HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_DEATHKNIGHT]]=true;
                     end
+                    if HealBot_Config.EmergIncCustom[HEALBOT_MONK]==1 then
+                        HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
+                    end
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==19 then
                     HealBot_BuffWatchTargetSpell["PvP"]=true
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==20 then
@@ -6859,6 +6957,8 @@ function HealBot_Options_Buff_Reset()
                 elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==23 then
                     HealBot_BuffWatchTargetSpell["Name"]=true
                     if not FirstBuffLoad then HealBot_Options_Get_BuffWatchGUID(sName, "Buff", k) end
+                elseif BuffDropDownClass[HealBot_Options_getDropDownId_bySpec(k)]==24 then
+                    HealBot_BuffWatchTargetSpell[HealBot_Class_En[HEALBOT_MONK]]=true;
                 end
                 HealBot_buffbarcolr[sName]=buffbarcolrClass[k];
                 HealBot_buffbarcolg[sName]=buffbarcolgClass[k];
@@ -7280,6 +7380,7 @@ end
 
 local spellText=nil
 function HealBot_Options_Click_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7298,6 +7399,7 @@ function HealBot_Options_Click_OnTextChanged(self)
 end
 
 function HealBot_Options_Shift_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7316,6 +7418,7 @@ function HealBot_Options_Shift_OnTextChanged(self)
 end
 
 function HealBot_Options_Ctrl_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7334,6 +7437,7 @@ function HealBot_Options_Ctrl_OnTextChanged(self)
 end
 
 function HealBot_Options_Alt_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7352,6 +7456,7 @@ function HealBot_Options_Alt_OnTextChanged(self)
 end
 
 function HealBot_Options_CtrlShift_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7370,6 +7475,7 @@ function HealBot_Options_CtrlShift_OnTextChanged(self)
 end
 
 function HealBot_Options_AltShift_OnTextChanged(self)
+    if refreshingCombo then return end
     if HealBot_ActionBarsCombo==1 then
         combo = HealBot_Config.EnabledKeyCombo;
     else
@@ -7479,6 +7585,7 @@ StaticPopupDialogs["HEALBOT_OPTIONS_SETDEFAULTS"] = {
 };
 
 function HealBot_Options_Defaults_OnClick(self)
+    if InCombatLockdown() then return end
     StaticPopup_Show ("HEALBOT_OPTIONS_SETDEFAULTS");
 end
 
@@ -7491,8 +7598,9 @@ function HealBot_Options_Info_OnClick(self)
 end
 
 function HealBot_Options_SetDefaults()
-    HealBot_Config = HealBot_ConfigDefaults;
-    HealBot_Globals = HealBot_GlobalsDefaults;
+    if InCombatLockdown() then return end
+    HealBot_Config = CopyTable(HealBot_ConfigDefaults)
+    HealBot_Globals = CopyTable(HealBot_GlobalsDefaults)
     LibStub("LibDBIcon-1.0"):Refresh("HealBot", HealBot_Config.MinimapIcon)
     if Healbot_Config_Skins.CastNotify[Healbot_Config_Skins.Current_Skin] then HealBot_Options_CastNotify_OnClick(nil,0); end
 --    table.foreach(HealBot_ConfigDefaults, function (x,val)
@@ -7524,7 +7632,7 @@ function HealBot_Options_SetDefaults()
     ShowUIPanel(HealBot_Action)
     HealBot_Action_SetAllAttribs()
     HideUIPanel(HealBot_Options)
-    HealBot_Config.ActionVisible = HealBot_Action:IsVisible();
+    HealBot_Config.ActionVisible = HealBot_Action:IsVisible() and 1 or 0
     DoInitTab={[1]=true, [2]=true, [3]=true, [4]=true, [5]=true, [6]=true, [7]=true, [9]=true, [10]=true, }
 end
 
@@ -7947,6 +8055,7 @@ function HealBot_Options_SetSkins()
         HealBot_Options_Class_HoTctlAction_Refresh()
         HealBot_Options_AggroAlertLevel_Refresh()
         HealBot_Options_ShowIncomingHeals:SetChecked(Healbot_Config_Skins.ShowIncHeals[Healbot_Config_Skins.Current_Skin])
+        HealBot_Options_ShowAbsorbs:SetChecked(Healbot_Config_Skins.ShowAbsorbs[Healbot_Config_Skins.Current_Skin])
         HealBot_Options_incHealsDirectDur:SetValue(Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["D"] or 5)
         HealBot_Options_incHealsHoTDur:SetValue(Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"] or 3)
         HealBot_Options_incHealsChanDur:SetValue(Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["C"] or 3)

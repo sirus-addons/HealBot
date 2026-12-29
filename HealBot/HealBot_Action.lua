@@ -57,7 +57,7 @@ local HealBot_Unit_Bar4={}
 local rangeSpell=nil
 local sID=nil
 local sName=nil
-local uHealIn=nil
+local uHealIn, uAbsorbs = 0, 0
 local uHlth=nil
 local uMaxHlth=nil
 local uName=nil
@@ -302,7 +302,12 @@ function HealBot_Action_SetrSpell()
     HealBot_bSpell=HealBot_GetBandageType()
     HealBot_dSpell=HealBot_GetBandageType()
     HealBot_rSpell=HealBot_GetBandageType()
-    if strsub(HealBot_PlayerClassEN,1,4)=="DRUI" then
+    if HealBot_PlayerClassEN=="MONK" then
+        HealBot_hSpell=HealBot_Monk.spell(116694) or HealBot_Monk.spell(115175) or HealBot_Monk.spell(115151)
+        HealBot_bSpell=HealBot_Monk.spell(115921) or HealBot_Monk.spell(116781)
+        HealBot_dSpell=HealBot_Monk.spell(115450)
+        HealBot_rSpell=HealBot_Monk.spell(115178)
+    elseif strsub(HealBot_PlayerClassEN,1,4)=="DRUI" then
         HealBot_hSpell=HEALBOT_REJUVENATION
         HealBot_bSpell=HEALBOT_MARK_OF_THE_WILD
         HealBot_dSpell=HEALBOT_CURE_POISON
@@ -531,19 +536,19 @@ end
 function HealBot_Action_SetBar3Value(button)
     if not button then return end
     barName = HealBot_Unit_Bar3[button.unit]
-    if UnitManaMax(button.unit)==0 then
-        x=100
-    else
-        x=UnitManaMax(button.unit)
-    end
-    y=floor((UnitMana(button.unit)/x)*100)
+    if not barName then return end
+    local maxPower = UnitPowerMax(button.unit) or 0
+    y = maxPower > 0 and floor((UnitPower(button.unit) or 0) * 100 / maxPower) or 0
     hcr,hcg,hcb=HealBot_Action_GetManaBarCol(button.unit)
     barName:SetValue(y);
     barName:SetStatusBarColor(hcr,hcg,hcb,HealBot_UnitRangeb3a[button.unit] or Healbot_Config_Skins.bardisa[Healbot_Config_Skins.Current_Skin])
 end
 
 function HealBot_Action_GetManaBarCol(unit)
-    z=UnitPowerType(unit);
+    local power, token = UnitPowerType(unit)
+    local color = PowerBarColor and (PowerBarColor[token] or PowerBarColor[power])
+    if color then return color.r, color.g, color.b end
+    z = power
     if z==0 then
         return 0.1,0.1,1 -- Mana
     elseif z==1 then
@@ -655,6 +660,7 @@ function HealBot_Action_EnableButton(button, hbGUID)
         uName=UnitName(ebUnit)
         uHlth,uMaxHlth=HealBot_UnitHealth(hbGUID, ebUnit)
         uHealIn = HealBot_IncHeals_retHealsIn(hbGUID)
+        uAbsorbs = HealBot_IncHeals_Absorbs(ebUnit)
     
         ebuUnitDead = UnitIsDeadOrGhost(ebUnit)
         if HealBot_UnitDebuff[hbGUID] then
@@ -694,8 +700,8 @@ function HealBot_Action_EnableButton(button, hbGUID)
             HealBot_PlayerDead=false
         end
 
-        if uHealIn>0 then
-            ebipct = uHlth+uHealIn
+        if uHealIn + uAbsorbs > 0 then
+            ebipct = uHlth + uHealIn + uAbsorbs
             if ebipct<uMaxHlth then
                 ebipct=ebipct/uMaxHlth
             else
@@ -751,13 +757,8 @@ function HealBot_Action_EnableButton(button, hbGUID)
             end
         end
     
-        ebuProcessThis=true
+        ebuProcessThis=not HealBot_IsPvPProtected(ebUnit)
         ebufastenable=false
-        if HealBot_Config.ProtectPvP==1 then
-            if UnitIsPVP(ebUnit) and not UnitIsPVP("player") and not HealBot_PeacemakerGroupHeal(ebUnit) then 
-                ebuProcessThis=false
-            end
-        end
         if not ebuUnitDead and not HealBot_PlayerDead and ebuProcessThis then
             if ebuHealBot_UnitDebuff then
                 HealBot_UnitRangeSpell[ebUnit]=HealBot_dSpell
@@ -883,7 +884,7 @@ function HealBot_Action_EnableButton(button, hbGUID)
         HealBot_UnitRangeota[ebUnit]=ebusa
     else
         uHlth,uMaxHlth=1,1
-        uHealIn = 0
+        uHealIn, uAbsorbs = 0, 0
         if HealBot_UnitName[hbGUID] and HealBot_UnitName[hbGUID]==HEALBOT_WORD_RESERVED..":"..ebUnit then
             uName=HealBot_UnitName[hbGUID]
             ebubar:SetStatusBarColor(0,1,0,0)
@@ -905,8 +906,12 @@ function HealBot_Action_EnableButton(button, hbGUID)
         HealBot_UnitRangeota[ebUnit]=ebusa or 0.01
     end
     
-    if uHealIn>0 then
-        ebubar2:SetStatusBarColor(ebur,ebug,ebub,Healbot_Config_Skins.BarcolaInHeal[Healbot_Config_Skins.Current_Skin]);
+    if uHealIn + uAbsorbs > 0 then
+        if uAbsorbs > 0 and uHealIn == 0 then
+            ebubar2:SetStatusBarColor(0.35,0.75,1,Healbot_Config_Skins.BarcolaInHeal[Healbot_Config_Skins.Current_Skin])
+        else
+            ebubar2:SetStatusBarColor(ebur,ebug,ebub,Healbot_Config_Skins.BarcolaInHeal[Healbot_Config_Skins.Current_Skin])
+        end
         if HealBot_UnitRangeb3a[ebUnit]<Healbot_Config_Skins.BarcolaInHeal[Healbot_Config_Skins.Current_Skin] then
             HealBot_UnitRangeb3a[ebUnit]=Healbot_Config_Skins.BarcolaInHeal[Healbot_Config_Skins.Current_Skin]
         end
@@ -1765,8 +1770,31 @@ function HealBot_Action_CheckReserved()
     end
 end
 
+local combatVisibility = false
+function HealBot_Action_UpdateVisibility()
+    if InCombatLockdown() then
+        HealBot_setOptions_Timer(111)
+        return
+    end
+    local enabled = HealBot_Config.DisableHealBot == 0
+    local auto = enabled and Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin] == 1
+    if auto ~= combatVisibility then
+        if auto then
+            RegisterStateDriver(HealBot_Action, "visibility", "[combat]show")
+        else
+            UnregisterStateDriver(HealBot_Action, "visibility")
+        end
+        combatVisibility = auto
+    end
+    if not enabled then
+        HealBot_Action:Hide()
+    elseif not auto or HealBot_Config.ActionVisible == 1 then
+        HealBot_Action:Show()
+    end
+end
+
 function HealBot_Action_ShowPanel()
-    if HealBot_Config.ActionVisible==0 and HealBot_Config.DisableHealBot==0 then
+    if not InCombatLockdown() and HealBot_Config.ActionVisible==0 and HealBot_Config.DisableHealBot==0 then
         HealBot_Config.ActionVisible=1
         ShowUIPanel(HealBot_Action)
     end
@@ -1920,7 +1948,6 @@ function HealBot_Action_SetTestButton(index)
     return shb
 end
 
-local HealBotButtonMacroAttribs={}
 function HealBot_Action_SetAllAttribs()
  --   HealBot_AddDebug("In HealBot_Action_SetAllAttribs")
     HealBot_ResetAttribs=true
@@ -1930,7 +1957,6 @@ end
 local HB_button,HB_prefix=nil
 local HB_combo_prefix=nil
 local HealBot_Keys_List = {"","Shift","Ctrl","Alt","Alt-Shift","Ctrl-Shift"}
-local hbAttribsMinReset = {}
 function HealBot_Action_SetAllButtonAttribs(button,status)
     for x=1,15 do
   --      HB_button=HealBot_Options_ComboClass_Button(x) ' Cannot use this as 2 returns Middle and 3 returns Right, this function is older than Blizzards secure templates.
@@ -1967,30 +1993,67 @@ function HealBot_Action_SetAllButtonAttribs(button,status)
         end
     
         for y=1, getn(HealBot_Keys_List), 1 do
-            if strlen(HealBot_Keys_List[y])>1 then
-                HB_prefix = strlower(HealBot_Keys_List[y]).."-"
-            else
-                HB_prefix = "";
-            end
-            if not hbAttribsMinReset[button.id..HB_prefix..status..x] then
-                HealBot_Action_SetButtonAttrib(button,HB_button,HealBot_Keys_List[y],status,x)
-            end
+            HealBot_Action_SetButtonAttrib(button,HB_button,HealBot_Keys_List[y],status,x)
         end
     end
 end
 
---local mUnit=nil
-local mText=nil
-local mId=nil
-local showmenu=nil
 local showHBmenu=nil
 local HBFriendsDropDown=nil
-local setDropdown=nil
-local partyNo=nil
+local unitDropDown
+
+local function ShowUnitMenu(menu)
+    local unit = menu.unit
+    if not unit or not UnitExists(unit) then return end
+    local kind = "TARGET"
+    if UnitIsUnit(unit, "player") then
+        kind = "SELF"
+    elseif UnitIsUnit(unit, "vehicle") then
+        kind = "VEHICLE"
+    elseif UnitIsUnit(unit, "pet") then
+        kind = "PET"
+    elseif unit == "focus" then
+        kind = "FOCUS"
+    elseif UnitIsOtherPlayersPet(unit) then
+        kind = "OTHERPET"
+    elseif UnitIsPlayer(unit) then
+        if UnitInRaid(unit) then
+            kind = "RAID_PLAYER"
+        elseif UnitInParty(unit) then
+            kind = "PARTY"
+        else
+            kind = UnitIsFriend("player", unit) and "PLAYER" or "ENEMY_PLAYER"
+        end
+    end
+    UnitPopup_ShowMenu(menu, kind, unit, nil, UnitInRaid(unit))
+end
+local function ValidUnitToken(unit)
+    return type(unit)=="string" and unit:match("^%a+%d*%a*$")
+end
+
+local function GetUnitMacro(id, unit)
+    if not ValidUnitToken(unit) then return end
+    local _, _, text = GetMacroInfo(id)
+    if type(text)~="string" or not text:find("%S") then return end
+    local pet = HealBot_UnitPet(unit)
+    if pet then text=text:gsub("hbtargetpet",pet) end
+    text=text:gsub("hbtarget",unit)
+    return text
+end
+
+local function SetMacro(button, prefix, index, text)
+    button:SetAttribute(prefix.."helpbutton"..index, nil)
+    button:SetAttribute(prefix.."type"..index, text and "macro" or nil)
+    button:SetAttribute(prefix.."macrotext"..index, text)
+end
+
 local sTar, sTrin1, sTrin2=0, 0, 0
 local curGUID=nil
 function HealBot_Action_SetButtonAttrib(button,bbutton,bkey,status,j)
- 
+    if InCombatLockdown() then
+        HealBot_Action_SetAllAttribs()
+        return
+    end
     if strlen(bkey)>1 then
         HB_prefix = strlower(bkey).."-"
     else
@@ -1998,6 +2061,7 @@ function HealBot_Action_SetButtonAttrib(button,bbutton,bkey,status,j)
     end
     
     HB_combo_prefix = bkey..bbutton..HealBot_Config.CurrentSpec;
+    if not ValidUnitToken(button.unit) then status="nil" end
     if status=="Enabled" then
         sName, sTar, sTrin1, sTrin2 = HealBot_Action_AttribSpellPattern(HB_combo_prefix)
     elseif status=="Disabled" then
@@ -2008,66 +2072,34 @@ function HealBot_Action_SetButtonAttrib(button,bbutton,bkey,status,j)
     if sName and tonumber(sName) then
         sName=GetSpellInfo(tonumber(sName))
     end
-    if sName then
+    if type(sName)=="string" and sName:find("%S") then
         if strlower(sName)==strlower(HEALBOT_DISABLED_TARGET) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, "target"..j);
             button:SetAttribute(HB_prefix.."type"..j, "target")
             button:SetAttribute(HB_prefix.."type-target"..j, "target")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
         elseif strlower(sName)==strlower(HEALBOT_FOCUS) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, "focus"..j);
             button:SetAttribute(HB_prefix.."type"..j, "focus")
             button:SetAttribute(HB_prefix.."type-focus"..j, "focus")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
         elseif strlower(sName)==strlower(HEALBOT_ASSIST) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, "assist"..j);
             button:SetAttribute(HB_prefix.."type"..j, "assist")
             button:SetAttribute(HB_prefix.."type-assist"..j, "assist")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
         elseif strlower(sName)==strlower(HEALBOT_STOP) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
             button:SetAttribute(HB_prefix.."type"..j, "macro")
             button:SetAttribute(HB_prefix.."macrotext"..j, "/stopcasting")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
-        elseif strsub(strlower(sName),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then
-            mText='/script local n=UnitName("hbtarget");SendChatMessage("hbMSG","WHISPER",nil,n)'
-            mText=string.gsub(mText,"hbtarget",button.unit)
-            mText=string.gsub(mText,"hbMSG", strtrim(strsub(sName,strlen(HEALBOT_TELL)+1)))
-            button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
-            button:SetAttribute(HB_prefix.."type"..j, "macro")
-            button:SetAttribute(HB_prefix.."macrotext"..j, mText)
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
+        elseif HealBot_IsTellCommand(sName) then
+            local message = strtrim(strsub(sName,strlen(HEALBOT_TELL)+1))
+            local text
+            if message~="" and not message:find("%c") then
+                text = string.format("/script HealBot_SendTell(%q,%q)",button.unit,message)
+                if #text>255 then text=nil end
+            end
+            SetMacro(button,HB_prefix,j,text)
         elseif strlower(sName)==strlower(HEALBOT_MENU) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
-            button:SetAttribute(HB_prefix.."type"..j, "showmenu")
-            showmenu = function()
-                if button.unit=="player" then
-                    setDropdown=PlayerFrameDropDown
-                elseif button.unit=="target" then
-                    setDropdown=TargetFrameDropDown
-                elseif button.unit=="pet" then
-                    setDropdown=PetFrameDropDown
-                else
-                    xUnit=HealBot_Action_UnitID(button.unit)
-                    partyNo = tonumber(xUnit:match('party(%d+)')) or 0
-                    if partyNo > 0 then
-                        setDropdown = _G['PartyMemberFrame' .. partyNo .. 'DropDown']
-                    else
-                        partyNo = tonumber(xUnit:match('raid(%d+)')) or 0
-                        if partyNo == 0 then
-                            partyNo=button.id
-                        end
-                        FriendsDropDown.name = UnitName(xUnit);    
-                        FriendsDropDown.id = partyNo;    
-                        FriendsDropDown.unit = xUnit;    
-                        FriendsDropDown.initialize = RaidFrameDropDown_Initialize;    
-                        FriendsDropDown.displayMode = "MENU";    
-                        setDropdown=FriendsDropDown
-                    end
-                end
-                ToggleDropDownMenu(1, nil, setDropdown, "cursor", 10, -8)  
-            end
-            button.showmenu = showmenu 
+            button:SetAttribute(HB_prefix.."type"..j, "togglemenu")
         elseif strlower(sName)==strlower(HEALBOT_HBMENU) and HealBot_UnitGUID(button.unit) then
             curGUID=HealBot_UnitGUID(button.unit)
             button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
@@ -2087,45 +2119,31 @@ function HealBot_Action_SetButtonAttrib(button,bbutton,bkey,status,j)
             button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
             button:SetAttribute(HB_prefix.."type"..j, "maintank")
             button:SetAttribute(HB_prefix.."action"..j, "toggle")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
         elseif strlower(sName)==strlower(HEALBOT_MAINASSIST) then
             button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
             button:SetAttribute(HB_prefix.."type"..j, "mainassist")
             button:SetAttribute(HB_prefix.."action"..j, "toggle")
-            hbAttribsMinReset[button.id..HB_prefix..status..j]=true
         else
             sID=HealBot_GetSpellId(sName)
             if sID then
+                local text
                 if sTar==1 or sTrin1==1 or sTrin2==1 then
-                    mText = HealBot_Action_AlterSpell2Macro(sName, sTar, sTrin1, sTrin2, button.unit, HB_combo_prefix)
-                    button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
-                    button:SetAttribute(HB_prefix.."type"..j,"macro")
-                    button:SetAttribute(HB_prefix.."macrotext"..j, mText)
+                    text = HealBot_Action_AlterSpell2Macro(sName,sTar,sTrin1,sTrin2,button.unit)
+                end
+                if text then
+                    SetMacro(button,HB_prefix,j,text)
                 else
+                    button:SetAttribute(HB_prefix.."macrotext"..j, nil)
                     button:SetAttribute(HB_prefix.."type"..j, "spell");
                     button:SetAttribute(HB_prefix.."spell"..j, sName);
                     button:SetAttribute(HB_prefix.."helpbutton"..j, "heal"..j);
                     button:SetAttribute(HB_prefix.."type-heal"..j, "spell");
                     button:SetAttribute(HB_prefix.."spell-heal"..j, sName);
-                    hbAttribsMinReset[button.id..HB_prefix..status..j]=true
                 end
             else
-                mId=GetMacroIndexByName(sName)
-                if mId ~= 0 then
-                    _,_,mText=GetMacroInfo(mId)
-         --        mUnit = button.unit
-                    if UnitExists(HealBot_UnitPet(button.unit)) then
-                        mText=string.gsub(mText,"hbtargetpet",HealBot_UnitPet(button.unit))
-                    end
-                    mText=string.gsub(mText,"hbtargettargettarget",button.unit.."targettarget")
-                    mText=string.gsub(mText,"hbtargettarget",button.unit.."target")
-                    mText=string.gsub(mText,"hbtarget",button.unit)
-                    button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
-                    button:SetAttribute(HB_prefix.."type"..j,"macro")
-                    button:SetAttribute(HB_prefix.."macrotext"..j, mText)
-                    if status=="Enabled" then
-                        HealBotButtonMacroAttribs[HB_prefix..j]=sName
-                    end
+                local id=GetMacroIndexByName(sName)
+                if id and id~=0 then
+                    SetMacro(button,HB_prefix,j,GetUnitMacro(id,button.unit))
                 else
                     button:SetAttribute(HB_prefix.."type"..j, "item");
                     button:SetAttribute(HB_prefix.."item"..j, sName);
@@ -2139,6 +2157,9 @@ function HealBot_Action_SetButtonAttrib(button,bbutton,bkey,status,j)
         button:SetAttribute(HB_prefix.."helpbutton"..j, nil);
         button:SetAttribute(HB_prefix.."type"..j, nil);
         button:SetAttribute(HB_prefix.."spell"..j, nil);
+        button:SetAttribute(HB_prefix.."macrotext"..j, nil)
+        button:SetAttribute(HB_prefix.."type-heal"..j, nil)
+        button:SetAttribute(HB_prefix.."spell-heal"..j, nil)
     end
 end
 
@@ -2149,44 +2170,46 @@ function HealBot_Action_SethbFocusButtonAttrib(button)
     button:SetAttribute("type-focus1", "focus")
 end
 
-local smName={}
-local sysSoundSFX = strsub(GetCVar("Sound_EnableSFX") or "nil",1,1)
-
-function HealBot_Action_AlterSpell2Macro(spellName, spellTar, spellTrin1, spellTrin2, unit, combo)
-    if not smName[combo..unit] then
-        smName[combo..unit]=""
-        if HealBot_Config.MacroSuppressSound==1 and sysSoundSFX=="1" then smName[combo..unit]=smName[combo..unit].."/console Sound_EnableSFX 0;\n" end
-        if HealBot_Config.MacroSuppressError==1 then smName[combo..unit]=smName[combo..unit].."/script UIErrorsFrame:Hide();\n" end
-        if spellTar==1 then smName[combo..unit]=smName[combo..unit].."/target "..unit..";\n" end
-        if spellTrin1==1 then smName[combo..unit]=smName[combo..unit].."/use 13;\n" end
-        if spellTrin2==1 then smName[combo..unit]=smName[combo..unit].."/use 14;\n" end
-        if HealBot_Config.MacroUse10==1 then smName[combo..unit]=smName[combo..unit].."/use 10;\n" end
-        if HealBot_Config.MacroSuppressError==1 then smName[combo..unit]=smName[combo..unit].."/script UIErrorsFrame:Clear(); UIErrorsFrame:Show();\n" end
-        if HealBot_Config.MacroSuppressSound==1 and sysSoundSFX=="1" then smName[combo..unit]=smName[combo..unit].."/console Sound_EnableSFX 1;\n" end
-        smName[combo..unit]=smName[combo..unit].."/cast [@"..unit.."] "..spellName..";"
-        if strlen(smName[combo..unit])>255 then
-            smName[combo..unit]=""
-            if HealBot_Config.MacroSuppressSound==1 and sysSoundSFX=="1" then smName[combo..unit]=smName[combo..unit].."/console Sound_EnableSFX 0;\n" end
-            if spellTar==1 then smName[combo..unit]=smName[combo..unit].."/target "..UnitName(unit)..";\n" end
-            if spellTrin1==1 then smName[combo..unit]=smName[combo..unit].."/use 13;\n" end
-            if spellTrin2==1 then smName[combo..unit]=smName[combo..unit].."/use 14;\n" end
-            if HealBot_Config.MacroUse10==1 then smName[combo..unit]=smName[combo..unit].."/use 10;\n" end
-            if HealBot_Config.MacroSuppressSound==1 and sysSoundSFX=="1" then smName[combo..unit]=smName[combo..unit].."/console Sound_EnableSFX 1;\n" end
-            smName[combo..unit]=smName[combo..unit].."/cast [@"..unit.."] "..spellName..";"
-            if strlen(smName[combo..unit])>255 then
-                smName[combo..unit]=""
-                if spellTar==1 then smName[combo..unit]=smName[combo..unit].."/target "..UnitName(unit)..";\n" end
-                if spellTrin1==1 then smName[combo..unit]=smName[combo..unit].."/use 13;\n" end
-                if spellTrin2==1 then smName[combo..unit]=smName[combo..unit].."/use 14;\n" end
-                if HealBot_Config.MacroUse10==1 then smName[combo..unit]=smName[combo..unit].."/use 10;\n" end
-                smName[combo..unit]=smName[combo..unit].."/cast [@"..unit.."] "..spellName..";"
-                if strlen(smName[combo..unit])>255 then
-                    smName[combo..unit]=spellName
-                end
-            end
+local restoreSound, restoreErrors
+function HealBot_Action_MacroSuppress(enable)
+    if enable then
+        if HealBot_Config.MacroSuppressSound==1 and GetCVar("Sound_EnableSFX")=="1" then
+            restoreSound=true
+            SetCVar("Sound_EnableSFX","0")
+        end
+        if HealBot_Config.MacroSuppressError==1 and UIErrorsFrame:IsShown() then
+            restoreErrors=true
+            UIErrorsFrame:Hide()
+        end
+    else
+        if restoreSound then
+            restoreSound=nil
+            SetCVar("Sound_EnableSFX","1")
+        end
+        if restoreErrors then
+            restoreErrors=nil
+            UIErrorsFrame:Clear()
+            UIErrorsFrame:Show()
         end
     end
-    return smName[combo..unit]
+end
+
+function HealBot_Action_AlterSpell2Macro(spellName, spellTar, spellTrin1, spellTrin2, unit)
+    if not ValidUnitToken(unit) or type(spellName)~="string" or spellName=="" or spellName:find("%c") then return end
+    local cast = "/cast [@"..unit.."] "..spellName
+    if #cast>255 then return end
+    local actions = ""
+    if spellTar==1 then actions=actions.."/target "..unit.."\n" end
+    if spellTrin1==1 then actions=actions.."/use 13\n" end
+    if spellTrin2==1 then actions=actions.."/use 14\n" end
+    if HealBot_Config.MacroUse10==1 then actions=actions.."/use 10\n" end
+    local check = "/stopmacro [@"..unit..",noexists]\n"
+    if HealBot_Config.MacroSuppressError==1 or HealBot_Config.MacroSuppressSound==1 then
+        local text = check.."/run HealBot_Action_MacroSuppress(true)\n"..actions.."/run HealBot_Action_MacroSuppress(false)\n"..cast
+        if #text<=255 then return text end
+    end
+    if #check+#actions+#cast<=255 then return check..actions..cast end
+    return cast
 end
 
 function HealBot_Action_hbmenuFrame_DropDown_Initialize(self,level)
@@ -2315,7 +2338,7 @@ function HealBot_Action_AttribSpellPattern(HB_combo_prefix)
     if not hbCombos then 
         return nil 
     end
-    return hbCombos[HB_combo_prefix], hbTarget[HB_combo_prefix] or 0, hbTrinket1[HB_combo_prefix] or 0, hbTrinket2[HB_combo_prefix] or 0
+    return hbCombos[HB_combo_prefix], hbTarget and hbTarget[HB_combo_prefix] or 0, hbTrinket1 and hbTrinket1[HB_combo_prefix] or 0, hbTrinket2 and hbTrinket2[HB_combo_prefix] or 0
 end
 
 function HealBot_Action_AttribDisSpellPattern(HB_combo_prefix)
@@ -2326,7 +2349,7 @@ function HealBot_Action_AttribDisSpellPattern(HB_combo_prefix)
     if not hbCombos then 
         return nil 
     end
-    return hbCombos[HB_combo_prefix], hbTarget[HB_combo_prefix] or 0, hbTrinket1[HB_combo_prefix] or 0, hbTrinket2[HB_combo_prefix] or 0
+    return hbCombos[HB_combo_prefix], hbTarget and hbTarget[HB_combo_prefix] or 0, hbTrinket1 and hbTrinket1[HB_combo_prefix] or 0, hbTrinket2 and hbTrinket2[HB_combo_prefix] or 0
 end
 
 local hbInitButtons=false
@@ -2358,15 +2381,6 @@ function HealBot_Action_PartyChanged(HealBot_PreCombat)
             end
             for x,_ in pairs(HealBot_UnitID) do
                 HealBot_UnitID[x]=nil;
-            end
-            for x,_ in pairs(HealBotButtonMacroAttribs) do
-                HealBotButtonMacroAttribs[x]=nil;
-            end
-            for x,_ in pairs(smName) do
-                smName[x]=nil;
-            end
-            for x,_ in pairs(hbAttribsMinReset) do
-                hbAttribsMinReset[x]=nil;
             end
             HealBot_ResetAttribs=nil
         end
@@ -2440,11 +2454,15 @@ function HealBot_Action_retButtonStoreCnt()
 end
 
 function HealBot_Action_Reset()
+    if InCombatLockdown() then
+        HealBot_setOptions_Timer(112)
+        return
+    end
     Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]=0
+    HealBot_Action_UpdateVisibility()
     Healbot_Config_Skins.PanelAnchorY[Healbot_Config_Skins.Current_Skin]=GetScreenHeight()/2
     Healbot_Config_Skins.PanelAnchorX[Healbot_Config_Skins.Current_Skin]=GetScreenWidth()/2
     HealBot_Action_setPoint()
-    HealBot_Action:Show()
     HealBot_Action_unlockFrame()
 end
 
@@ -2454,6 +2472,7 @@ function HealBot_Action_unlockFrame()
 end
 
 function HealBot_Action_setPoint()
+    if InCombatLockdown() then return end
     if Healbot_Config_Skins.Panel_Anchor[Healbot_Config_Skins.Current_Skin]==1 then
         HealBot_Action:ClearAllPoints();
         HealBot_Action:SetPoint("TOPLEFT","UIParent","BOTTOMLEFT",Healbot_Config_Skins.PanelAnchorX[Healbot_Config_Skins.Current_Skin],Healbot_Config_Skins.PanelAnchorY[Healbot_Config_Skins.Current_Skin]);
@@ -2491,6 +2510,7 @@ local hbClassCols = {
           ["SHAM"] = {r=0.14, g=0.35, b=1.0,  },
           ["WARL"] = {r=0.58, g=0.51, b=0.79, },
           ["DEAT"] = {r=0.78, g=0.04, b=0.04, },
+          ["MONK"] = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MONK or {r=0, g=1, b=0.59},
           ["DEMO"] = {r=0.64, g=0.19, b=0.79, },
           ["WARR"] = {r=0.78, g=0.61, b=0.43, },
       }
@@ -2507,7 +2527,7 @@ function HealBot_Action_ClassColour(hbGUID, unit)
     else
         class = "WARR"
     end
-    local col = hbClassCols[class] or hbClassCols["WARR"]
+    local col = hbClassCols[class] or RAID_CLASS_COLORS[class] or hbClassCols["WARR"]
     return col.r, col.g, col.b
 end
 
@@ -2539,7 +2559,7 @@ end
 function HealBot_Action_Refresh(hbGUID)
     if HealBot_Config.DisableHealBot==1 then return end
     if HealBot_PlayerDead then
-        if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==1 and HealBot_Config.ActionVisible~=0 and not HealBot_IsFighting then
+        if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==1 and HealBot_Config.ActionVisible~=0 and not HealBot_IsFighting and not InCombatLockdown() then
             HideUIPanel(HealBot_Action); 
         else
             HealBot_Action_RefreshButtons(hbGUID);
@@ -2547,7 +2567,7 @@ function HealBot_Action_Refresh(hbGUID)
         return;
     end
     HealBot_Action_RefreshButtons(hbGUID);
-    if not HealBot_IsFighting then
+    if not HealBot_IsFighting and not InCombatLockdown() then
         if HealBot_Config.ActionVisible==0 then
             if HealBot_Action_ShouldHealSome(hbGUID) then
                 ShowUIPanel(HealBot_Action)
@@ -2660,28 +2680,12 @@ function HealBot_Action_HealUnit_Wheel(delta)
     end
     
     if strlower(HEALBOT_MOUSEWHEEL[delta])==strlower(HEALBOT_MENU) then
-        if xUnit=="player" then
-            setDropdown=PlayerFrameDropDown
-        elseif xUnit=="target" then
-            setDropdown=TargetFrameDropDown
-        elseif xUnit=="pet" then
-            setDropdown=PetFrameDropDown
-        else
-            partyNo = tonumber(xUnit:match('party(%d+)')) or 0
-            if partyNo > 0 then
-                setDropdown = _G['PartyMemberFrame' .. partyNo .. 'DropDown']
-            else
-                partyNo = tonumber(strmatch(xUnit, "(%d+)"))
-                FriendsDropDown.name = UnitName(xUnit);    
-                FriendsDropDown.id = partyNo;    
-                FriendsDropDown.unit = xUnit;    
-                FriendsDropDown.initialize = RaidFrameDropDown_Initialize;    
-                FriendsDropDown.displayMode = "MENU";    
-                setDropdown=FriendsDropDown
-            end
+        if not unitDropDown then
+            unitDropDown = CreateFrame("Frame", "HealBot_UnitDropDown", UIParent, "UIDropDownMenuTemplate")
+            UIDropDownMenu_Initialize(unitDropDown, ShowUnitMenu, "MENU")
         end
-        ToggleDropDownMenu(1, nil, setDropdown, "cursor", 10, -8)  
-    
+        unitDropDown.unit = xUnit
+        ToggleDropDownMenu(1, nil, unitDropDown, "cursor", 10, -8)
     elseif strlower(HEALBOT_MOUSEWHEEL[delta])==strlower(HEALBOT_HBMENU) then
         if not HBFriendsDropDown then
             HBFriendsDropDown = CreateFrame("Frame", "HealBot_Action_hbmenuFrame_DropDown", UIParent, "UIDropDownMenuTemplate");
@@ -2707,7 +2711,6 @@ end
 function HealBot_Action_hbFocusButton_OnLoad(self)
     HealBot_Action_hbFocusButtonBar:SetMinMaxValues(0,100);
     HealBot_Action_hbFocusButtonBar:SetValue(100);
-    HealBot_Action_SethbFocusButtonAttrib(_G["HealBot_Action_hbFocusButton"])
     b=_G["HealBot_Action_hbFocusButton"]
     b.id=999
     HealBot_Action_OnLoad(self)
@@ -2719,6 +2722,11 @@ function HealBot_Action_OnLoad(self)
 end
 
 function HealBot_Action_setRegisterForClicks()
+    if InCombatLockdown() then
+        HealBot_setOptions_Timer(110)
+        return
+    end
+    HealBot_Action_SethbFocusButtonAttrib(HealBot_Action_hbFocusButton)
     if HealBot_Config.ButtonCastMethod==1 then
         for x=1,56 do
             b=_G["HealBot_Action_HealUnit"..x];
@@ -2898,6 +2906,7 @@ function HealBot_Action_OnHide(self)
 end
 
 function HealBot_Action_OnMouseDown(self,button)
+    if InCombatLockdown() then return end
     if button=="LeftButton" then
         if Healbot_Config_Skins.ActionLocked[Healbot_Config_Skins.Current_Skin]==0 or (IsControlKeyDown() and IsAltKeyDown()) then
             HealBot_FrameMoving=true
@@ -2963,35 +2972,32 @@ function HealBot_Action_PreClick(self,button)
             abutton=button
             aj=tonumber(strmatch(button, "(%d+)"))
         end
-        if self.unit=="target" and Healbot_Config_Skins.TargetBarNormalMode[Healbot_Config_Skins.Current_Skin]==1 then
-            if button=="RightButton" then
-                if HealBot_UnitID[xGUID] then
-                    HealBot_Panel_ToggelHealTarget(xGUID)
-                    if HealBot_Config.ShowTooltip==1 then 
-                        HealBot_Action_RefreshTargetTooltip(xGUID, self.unit) 
-                    end
+        if not aj then return end
+        local targetBar = self.unit=="target" and Healbot_Config_Skins.TargetBarNormalMode[Healbot_Config_Skins.Current_Skin]==1
+        if targetBar and button=="RightButton" then
+            if HealBot_UnitID[xGUID] then
+                HealBot_Panel_ToggelHealTarget(xGUID)
+                if HealBot_Config.ShowTooltip==1 then
+                    HealBot_Action_RefreshTargetTooltip(xGUID, self.unit)
                 end
-            elseif button=="LeftButton" and HealBot_Config.SmartCast==1 and not IsModifierKeyDown() then
-                HealBot_Action_UseSmartCast(self,xGUID)
             end
-        elseif IsControlKeyDown() and IsAltKeyDown() and (button=="LeftButton" or button=="MiddleButton" or button=="RightButton") then
+        elseif not targetBar and xGUID and IsControlKeyDown() and IsAltKeyDown() and (button=="LeftButton" or button=="MiddleButton" or button=="RightButton") then
             if button=="LeftButton" then
                 HealBot_Action_Toggle_Enabled(xGUID)
             elseif button=="RightButton" then
                 HealBot_Panel_ToggelHealTarget(xGUID)
-            elseif xGUID and xGUID~=HealBot_PlayerGUID and button=="MiddleButton" then
+            elseif xGUID~=HealBot_PlayerGUID and button=="MiddleButton" then
                 HealBot_Panel_AddBlackList(xGUID)
             end
-        elseif not HealBot_IsFighting then
-            if UnitAffectingCombat(self.unit)==1 then 
-                return
+        elseif not InCombatLockdown() and (not xGUID or HealBot_IsPvPProtected(self.unit)) then
+            HealBot_Action_SetButtonAttrib(self,abutton,ModKey,"nil",aj)
+            usedSmartCast=true
+        elseif targetBar then
+            if button=="LeftButton" and HealBot_Config.SmartCast==1 and not IsModifierKeyDown() then
+                HealBot_Action_UseSmartCast(self,xGUID)
             end
-            if HealBot_Config.ProtectPvP==1 then
-                if UnitIsPVP(self.unit) and not UnitIsPVP("player") and not HealBot_PeacemakerGroupHeal(self.unit) then 
-                    HealBot_Action_SetButtonAttrib(self,abutton,ModKey,"nil",aj)
-                    usedSmartCast=true;
-                end
-            end
+        elseif not HealBot_IsFighting and not InCombatLockdown() then
+            if UnitAffectingCombat(self.unit)==1 then return end
             if button=="LeftButton" and HealBot_Config.SmartCast==1 and not IsModifierKeyDown() then
                 HealBot_Action_UseSmartCast(self,xGUID)
             end
@@ -3013,7 +3019,7 @@ function HealBot_Action_Toggle_Enabled(hbGUID)
 end
 
 function HealBot_Action_UseSmartCast(bp,hbGUID)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or not hbGUID or not ValidUnitToken(bp.unit) or HealBot_IsPvPProtected(bp.unit) then return end
     sName=HealBot_Action_SmartCast(hbGUID);
     if sName then
         sID=HealBot_GetSpellId(sName)
@@ -3026,19 +3032,9 @@ function HealBot_Action_UseSmartCast(bp,hbGUID)
                 bp:SetAttribute("spell-heal1", sName);
             end
         else
-            mId=GetMacroIndexByName(sName)
-            if mId ~= 0 then
-                _,_,mText=GetMacroInfo(mId)
-     --        mUnit = bp.unit
-                if UnitExists(HealBot_UnitPet(bp.unit)) then
-                    mText=string.gsub(mText,"hbtargetpet",HealBot_UnitPet(bp.unit))
-                end
-                mText=string.gsub(mText,"hbtarget",bp.unit)
-                mText=string.gsub(mText,"hbtargettarget",bp.unit.."target")
-                mText=string.gsub(mText,"hbtargettargettarget",bp.unit.."targettarget")
-                bp:SetAttribute("helpbutton1", nil);
-                bp:SetAttribute("type1","macro")
-                bp:SetAttribute("macrotext1", mText)
+            local id=GetMacroIndexByName(sName)
+            if id and id~=0 then
+                SetMacro(bp,"",1,GetUnitMacro(id,bp.unit))
             else
                 bp:SetAttribute("type1", "item");
                 bp:SetAttribute("item1", sName);
@@ -3053,6 +3049,7 @@ function HealBot_Action_UseSmartCast(bp,hbGUID)
 end
 
 function HealBot_Action_PostClick(self,button)
+    if restoreSound or restoreErrors then HealBot_Action_MacroSuppress(false) end
     if self.id==999 and not IsModifierKeyDown() then
         HealBot_Panel_clickToFocus("hide")
     elseif usedSmartCast then
@@ -3064,6 +3061,7 @@ function HealBot_Action_PostClick(self,button)
                 self:SetAttribute("type1", "target")
                 self:SetAttribute("type-target1", "target")
                 self:SetAttribute("spell1", nil)
+                self:SetAttribute("macrotext1", nil)
                 self:SetAttribute("type-heal1", nil)
                 self:SetAttribute("spell-heal1", nil)
             end
@@ -3082,7 +3080,7 @@ local scuHlth, scuMaxHlth, scuHealsIn = nil,nil,nil
 function HealBot_Action_SmartCast(hbGUID)
     sName=nil
     rangeSpell=HealBot_hSpell
-    if HealBot_PlayerDead or not HealBot_UnitID[hbGUID] then return nil; end
+    if HealBot_PlayerDead or not HealBot_UnitID[hbGUID] or HealBot_IsPvPProtected(HealBot_UnitID[hbGUID]) then return nil end
   
     if HealBot_Config.SmartCastRes==1 and UnitIsDead(HealBot_UnitID[hbGUID]) and not UnitIsGhost(HealBot_UnitID[hbGUID]) then
         sName=HealBot_Init_retSmartCast_Res();
@@ -3090,7 +3088,7 @@ function HealBot_Action_SmartCast(hbGUID)
     elseif HealBot_UnitDebuff[hbGUID] and HealBot_Config.SmartCastDebuff==1 then
         sName=HealBot_DebuffSpell[HealBot_UnitDebuff[hbGUID]["type"]];
         rangeSpell=HealBot_dSpell
-    elseif HealBot_UnitBuff[hbGUID] and HealBot_Config.SmartCastBuff==1 and (HealBot_Config.SmartCastBuffFullHealth~=1 or UnitHealth(HealBot_UnitID[hbGUID])>=UnitHealthMax(HealBot_UnitID[hbGUID])) then
+    elseif HealBot_Config.BuffWatch==1 and HealBot_UnitBuff[hbGUID] and HealBot_Config.SmartCastBuff==1 and (HealBot_Config.SmartCastBuffFullHealth~=1 or UnitHealth(HealBot_UnitID[hbGUID])>=UnitHealthMax(HealBot_UnitID[hbGUID])) then
         sName=HealBot_UnitBuff[hbGUID];
         rangeSpell=HealBot_bSpell
     elseif HealBot_Config.SmartCastHeal==1 then
@@ -3100,6 +3098,11 @@ function HealBot_Action_SmartCast(hbGUID)
         if x>200 then
             sName=HealBot_SmartCast(hbGUID,x)
         end
+    end
+    if sName and HealBot_PlayerClassEN=="MONK" then
+        local id=HealBot_Monk.smart[sName]
+        if id and (not HealBot_Monk.spell(id) or not IsUsableSpell(id)) then return nil end
+        if HealBot_GetSpellId(sName) then rangeSpell=sName end
     end
     if sName and hbGUID~=HealBot_PlayerGUID then
         if HealBot_UnitInRange(rangeSpell, HealBot_UnitID[hbGUID])~=1 then return nil; end

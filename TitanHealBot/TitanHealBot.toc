@@ -1,9 +1,8 @@
-## Interface: 30300
+## Interface: 50400
 ## Title: Titan Panel [|cffeda55fHealBot|r] 3.3.5.2
 ## Notes: |@Version: 8@|Adds a small icon and options for Healbot.
-## Author: Strife
-## RequiredDeps: Titan
-## RequiredDeps: HealBot
+## Author: Sirus
+## RequiredDeps: Titan, HealBot
 ## Version: 3.3.5.2
 
 HealBot_Titan.xml
