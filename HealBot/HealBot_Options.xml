@@ -224,14 +224,14 @@
 
 					<CheckButton name="HealBot_Options_EnableLibQuickHealth" inherits="OptionsCheckButtonTemplate">
 						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="HealBot_Options_HideOptions" relativePoint="BOTTOMLEFT">>
+							<Anchor point="TOPLEFT" relativeTo="HealBot_Options_HideOptions" relativePoint="BOTTOMLEFT">
 								<Offset>
 									<AbsDimension x="0" y="-12" />
 								</Offset>
 							</Anchor>
 						</Anchors>
 						<Scripts>
-							<OnLoad>HealBot_Options_SetText(self,HEALBOT_OPTIONS_ENABLELIBQH)</OnLoad>
+							<OnLoad>HealBot_Options_SetText(self,HEALBOT_FREQUENT_HEALTH)</OnLoad>
 							<OnClick>HealBot_Options_EnableLibQuickHealth_OnClick(self)</OnClick>
 						</Scripts>
 					</CheckButton>
@@ -278,7 +278,7 @@
 							<AbsDimension x="345" y="16" />
 						</Size>
 						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="HealBot_Options_CPUProfiler" relativePoint="BOTTOMLEFT">>
+							<Anchor point="TOPLEFT" relativeTo="HealBot_Options_CPUProfiler" relativePoint="BOTTOMLEFT">
 								<Offset>
 									<AbsDimension x="-8" y="-28" />
 								</Offset>
@@ -445,6 +445,19 @@
 								</Anchors>
 								<Scripts>
 									<OnLoad>HealBot_Options_SetText(self,HEALBOT_DEATHKNIGHT)</OnLoad>
+									<OnClick>HealBot_Options_EFClass_OnClick(self)</OnClick>
+								</Scripts>
+							</CheckButton>
+							<CheckButton name="HealBot_Options_EFClassMonk" inherits="SendMailRadioButtonTemplate" id="11">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativePoint="TOPRIGHT">
+										<Offset>
+											<AbsDimension x="-80" y="-12"/>
+										</Offset>
+									</Anchor>
+								</Anchors>
+								<Scripts>
+									<OnLoad>HealBot_Options_SetText(self,HEALBOT_MONK)</OnLoad>
 									<OnClick>HealBot_Options_EFClass_OnClick(self)</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -3931,18 +3944,7 @@
 										</Anchor>
 									</Anchors>
 								</FontString>
-								<FontString name="HealBot_NoLHC_Warning" text="HEALBOT_OPTIONS_HEALCOMMNOLHC" inherits="GameFontNormal">
-                                    <Color r="1" g="0.2" b="0.2"/>
-									<Anchors>
-										<Anchor point="TOP">
-											<Offset>
-												<AbsDimension x="0" y="-300" />
-											</Offset>
-										</Anchor>
-									</Anchors>
-								</FontString>
-								<FontString name="HealBot_NoLHC_Warning2" text="HEALBOT_OPTIONS_HEALCOMMNOLHC2" inherits="GameFontNormal">
-                                    <Color r="1" g="0.2" b="0.2"/>
+								<FontString name="HealBot_IncomingInfo" inherits="GameFontNormalSmall">
 									<Anchors>
 										<Anchor point="TOP">
 											<Offset>
@@ -3965,6 +3967,15 @@
 								<Scripts>
 									<OnLoad>HealBot_Options_SetText(self,HEALBOT_SHOW_INCHEALS)</OnLoad>
 									<OnClick>HealBot_Options_ShowIncomingHeals_OnClick(self)</OnClick>
+								</Scripts>
+							</CheckButton>
+							<CheckButton name="HealBot_Options_ShowAbsorbs" inherits="OptionsCheckButtonTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeTo="HealBot_Options_ShowIncomingHeals" relativePoint="BOTTOMLEFT"/>
+								</Anchors>
+								<Scripts>
+									<OnLoad>HealBot_Options_SetText(self,HEALBOT_SHOW_ABSORBS)</OnLoad>
+									<OnClick>HealBot_Options_ShowAbsorbs_OnClick(self)</OnClick>
 								</Scripts>
 							</CheckButton>
 							<Slider name="HealBot_Options_incHealsDirectDur" inherits="HealBot_Options_SliderTemplate">

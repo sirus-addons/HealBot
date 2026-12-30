@@ -123,7 +123,7 @@ HEALBOT_THORNS                = GetSpellInfo(467) or "Dornen";
 HEALBOT_OMEN_OF_CLARITY       = GetSpellInfo(16864) or "Omen der Klarsicht";
 
 HEALBOT_BEACON_OF_LIGHT         = GetSpellInfo(53563) or "Flamme des Glaubens";
-HEALBOT_LIGHT_BEACON            = GetSpellInfo(53651);
+HEALBOT_LIGHT_BEACON            = GetSpellInfo(53651) or HEALBOT_LIGHT_BEACON;
 HEALBOT_SACRED_SHIELD           = GetSpellInfo(53601) or "Geheiligter Schild";
 HEALBOT_SHEATH_OF_LIGHT         = GetSpellInfo(53501) or "Glaubensflamme";
 HEALBOT_BLESSING_OF_MIGHT       = GetSpellInfo(19740) or "Segen der Macht";
@@ -220,7 +220,7 @@ HEALBOT_DEBUFF_DREAMLESS_SLEEP  = "Traumloser Schlaf";
 HEALBOT_DEBUFF_GREATER_DREAMLESS = "Gro\195\159er traumloser Schlaf";
 HEALBOT_DEBUFF_MAJOR_DREAMLESS  = "\195\156berragender traumloser Schlaf";
 HEALBOT_DEBUFF_FROST_SHOCK      = "Frostschock";
-HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788)
+HEALBOT_DEBUFF_WEAKENED_SOUL    = GetSpellInfo(6788) or HEALBOT_DEBUFF_WEAKENED_SOUL
 
 HEALBOT_RANK_1              = "(Rang 1)";
 HEALBOT_RANK_2              = "(Rang 2)";

@@ -21,7 +21,7 @@ if (GetLocale() == "koKR") then
 	HEALBOT_ANTI_VENOM                = GetItemInfo(6452) or "해독제";
 	HEALBOT_POWERFUL_ANTI_VENOM       = GetItemInfo(19440) or "강력한 해독제";
 	HEALBOT_ELIXIR_OF_POISON_RES      = GetItemInfo(3386) or "독 저항의 비약";
-	HEALBOT_STONEFORM = GetSpellInfo(20594);
+	HEALBOT_STONEFORM = GetSpellInfo(20594) or HEALBOT_STONEFORM;
 
 	HEALBOT_FLASH_HEAL              = GetSpellInfo(2061) or "순간 치유";
 	HEALBOT_FLASH_OF_LIGHT          = GetSpellInfo(19750) or "빛의 섬광";
@@ -192,7 +192,7 @@ if (GetLocale() == "koKR") then
 	HEALBOT_DEBUFF_GREATER_DREAMLESS = "상급 숙면";
 	HEALBOT_DEBUFF_MAJOR_DREAMLESS = "최상급 숙면";
 	HEALBOT_DEBUFF_FROST_SHOCK = "냉기 충격"
-	HEALBOT_DEBUFF_WEAKENED_SOUL = GetSpellInfo(6788)
+	HEALBOT_DEBUFF_WEAKENED_SOUL = GetSpellInfo(6788) or HEALBOT_DEBUFF_WEAKENED_SOUL
 
 	HEALBOT_RANK_1 = "(1 레벨)";
 	HEALBOT_RANK_2 = "(2 레벨)";

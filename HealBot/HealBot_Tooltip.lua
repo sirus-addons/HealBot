@@ -134,11 +134,11 @@ function HealBot_Action_RefreshTooltip(unit, state)
     spellButton5 = HealBot_Action_SpellPattern("Button5", state);
     linenum = 1
     
-    if spellLeft and strsub(strlower(spellLeft),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then spellLeft=HEALBOT_TELL end
-    if spellMiddle and strsub(strlower(spellMiddle),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then spellMiddle=HEALBOT_TELL end
-    if spellRight and strsub(strlower(spellRight),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then spellRight=HEALBOT_TELL end
-    if spellButton4 and strsub(strlower(spellButton4),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then spellButton4=HEALBOT_TELL end
-    if spellButton5 and strsub(strlower(spellButton5),1,strlen(HEALBOT_TELL))==strlower(HEALBOT_TELL) then spellButton5=HEALBOT_TELL end
+    if HealBot_IsTellCommand(spellLeft) then spellLeft=HEALBOT_TELL end
+    if HealBot_IsTellCommand(spellMiddle) then spellMiddle=HEALBOT_TELL end
+    if HealBot_IsTellCommand(spellRight) then spellRight=HEALBOT_TELL end
+    if HealBot_IsTellCommand(spellButton4) then spellButton4=HEALBOT_TELL end
+    if HealBot_IsTellCommand(spellButton5) then spellButton5=HEALBOT_TELL end
 
     spellLeftShow = spellLeft
     spellMiddleShow = spellMiddle
@@ -155,35 +155,35 @@ function HealBot_Action_RefreshTooltip(unit, state)
     if  spellLeft and strlower(spellLeft)~=strlower(HEALBOT_DISABLED_TARGET) and strlower(spellLeft)~=strlower(HEALBOT_ASSIST) 
     and strlower(spellLeft)~=strlower(HEALBOT_FOCUS) and strlower(spellLeft)~=strlower(HEALBOT_MENU) and strlower(spellLeft)~=strlower(HEALBOT_HBMENU) 
     and strlower(spellLeft)~=strlower(HEALBOT_MAINTANK) and strlower(spellLeft)~=strlower(HEALBOT_MAINASSIST) 
-    and strlower(spellLeft)~=strlower(HEALBOT_STOP) and strsub(strlower(spellLeft),1,strlen(HEALBOT_TELL))~=strlower(HEALBOT_TELL) then
+    and strlower(spellLeft)~=strlower(HEALBOT_STOP) and not HealBot_IsTellCommand(spellLeft) then
         x=GetMacroIndexByName(spellLeft)
         if x==0 then spellLeft, spellLeftShow = HealBot_Tooltip_GetHealSpell(unit,spellLeft,uName) end
     end
     if  spellMiddle and strlower(spellMiddle)~=strlower(HEALBOT_DISABLED_TARGET) and strlower(spellMiddle)~=strlower(HEALBOT_ASSIST) 
     and strlower(spellMiddle)~=strlower(HEALBOT_FOCUS) and strlower(spellMiddle)~=strlower(HEALBOT_MENU) and strlower(spellMiddle)~=strlower(HEALBOT_HBMENU) 
     and strlower(spellMiddle)~=strlower(HEALBOT_MAINTANK) and strlower(spellMiddle)~=strlower(HEALBOT_MAINASSIST) 
-    and strlower(spellMiddle)~=strlower(HEALBOT_STOP) and strsub(strlower(spellMiddle),1,strlen(HEALBOT_TELL))~=strlower(HEALBOT_TELL) then
+    and strlower(spellMiddle)~=strlower(HEALBOT_STOP) and not HealBot_IsTellCommand(spellMiddle) then
         x=GetMacroIndexByName(spellMiddle)
         if x==0 then spellMiddle, spellMiddleShow = HealBot_Tooltip_GetHealSpell(unit,spellMiddle,uName) end
     end
     if  spellRight and strlower(spellRight)~=strlower(HEALBOT_DISABLED_TARGET) and strlower(spellRight)~=strlower(HEALBOT_ASSIST) 
     and strlower(spellRight)~=strlower(HEALBOT_FOCUS) and strlower(spellRight)~=strlower(HEALBOT_MENU) and strlower(spellRight)~=strlower(HEALBOT_HBMENU) 
     and strlower(spellRight)~=strlower(HEALBOT_MAINTANK) and strlower(spellRight)~=strlower(HEALBOT_MAINASSIST) 
-    and strlower(spellRight)~=strlower(HEALBOT_STOP) and strsub(strlower(spellRight),1,strlen(HEALBOT_TELL))~=strlower(HEALBOT_TELL) then
+    and strlower(spellRight)~=strlower(HEALBOT_STOP) and not HealBot_IsTellCommand(spellRight) then
         x=GetMacroIndexByName(spellRight)
         if x==0 then spellRight, spellRightShow = HealBot_Tooltip_GetHealSpell(unit,spellRight,uName) end
     end
     if  spellButton4 and strlower(spellButton4)~=strlower(HEALBOT_DISABLED_TARGET) and strlower(spellButton4)~=strlower(HEALBOT_ASSIST) 
     and strlower(spellButton4)~=strlower(HEALBOT_FOCUS) and strlower(spellButton4)~=strlower(HEALBOT_MENU) and strlower(spellButton4)~=strlower(HEALBOT_HBMENU)  
     and strlower(spellButton4)~=strlower(HEALBOT_MAINTANK) and strlower(spellButton4)~=strlower(HEALBOT_MAINASSIST) 
-    and strlower(spellButton4)~=strlower(HEALBOT_STOP) and strsub(strlower(spellButton4),1,strlen(HEALBOT_TELL))~=strlower(HEALBOT_TELL) then
+    and strlower(spellButton4)~=strlower(HEALBOT_STOP) and not HealBot_IsTellCommand(spellButton4) then
         x=GetMacroIndexByName(spellButton4)
         if x==0 then spellButton4, spellButton4Show = HealBot_Tooltip_GetHealSpell(unit,spellButton4,uName) end
     end
     if  spellButton5 and strlower(spellButton5)~=strlower(HEALBOT_DISABLED_TARGET) and strlower(spellButton5)~=strlower(HEALBOT_ASSIST) 
     and strlower(spellButton5)~=strlower(HEALBOT_FOCUS) and strlower(spellButton5)~=strlower(HEALBOT_MENU) and strlower(spellButton5)~=strlower(HEALBOT_HBMENU) 
     and strlower(spellButton5)~=strlower(HEALBOT_MAINTANK) and strlower(spellButton5)~=strlower(HEALBOT_MAINASSIST) 
-    and strlower(spellButton5)~=strlower(HEALBOT_STOP) and strsub(strlower(spellButton5),1,strlen(HEALBOT_TELL))~=strlower(HEALBOT_TELL) then
+    and strlower(spellButton5)~=strlower(HEALBOT_STOP) and not HealBot_IsTellCommand(spellButton5) then
         x=GetMacroIndexByName(spellButton5)
         if x==0 then spellButton5, spellButton5Show = HealBot_Tooltip_GetHealSpell(unit,spellButton5,uName) end
     end
@@ -210,7 +210,7 @@ function HealBot_Action_RefreshTooltip(unit, state)
             zone=nil;
             if HealBot_PlayerName==uName or UnitIsVisible(unit) then
                 zone=GetRealZoneText();
-            elseif GetNumRaidMembers()>0 and unit~="target" then
+            elseif IsInRaid() and unit~="target" then
                 if strsub(unit,1,4)~="raid" then
                     if UnitInRaid(unit) then
                         for r=1,40 do
@@ -248,7 +248,10 @@ function HealBot_Action_RefreshTooltip(unit, state)
             if hlth and maxhlth then
                 hlthdelta=maxhlth-hlth;
                 r,g,b,a=HealBot_HealthColor(unit,hlth,maxhlth,true,xGUID,false,uBuff,DebuffType,HealBot_IncHeals_retHealsIn(xGUID));
-                HealBot_Tooltip_SetLineRight(hlth.."/"..maxhlth.." (-"..maxhlth-hlth..")",r,g,b,linenum,1)
+                local shield = HealBot_IncHeals_Absorbs(unit)
+                local text = hlth.."/"..maxhlth.." (-"..hlthdelta..")"
+                if shield > 0 then text = text.." |cff59bfff+"..shield.."|r" end
+                HealBot_Tooltip_SetLineRight(text,r,g,b,linenum,1)
                 vUnit=HealBot_retIsInVehicle(unit)
                 if vUnit then
                     linenum=linenum+1
@@ -311,7 +314,7 @@ function HealBot_Action_RefreshTooltip(unit, state)
                 end
             end
             if d then linenum=linenum+1 end
-            if HealBot_Config.ProtectPvP==1 and UnitIsPVP(unit) and not UnitIsPVP("player") and not HealBot_PeacemakerGroupHeal(unit) then 
+            if HealBot_IsPvPProtected(unit) then
                 HealBot_Tooltip_SetLineLeft("    ----- "..HEALBOT_PVP_TEXT.." -----",1,0.5,0.5,linenum,1);
                 HealBot_Tooltip_SetLineRight("----- "..HEALBOT_PVP_TEXT.." -----    ",1,0.5,0.5,linenum,1);
                 linenum=linenum+1;

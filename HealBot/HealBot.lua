@@ -24,7 +24,6 @@ local HealBot_InCombatUpdate=false
 local HealBot_SmartCast_Spells={};
 local HealBot_AddonMsgType=3;
 local HealBot_HoT_Texture={};
-local HealBot_SpamCnt=0;
 local HealBot_Ressing = {};
 local HealBot_DelayBuffCheck = {};
 local HealBot_DelayDebuffCheck = {};
@@ -95,6 +94,7 @@ local HealBot_Ignore_Class_Debuffs = {
                           [HEALBOT_DEBUFF_CRIPPLE] = true,
                           [HEALBOT_DEBUFF_UNSTABLE_AFFL] = true,},
     ["DEAT"] = { [HEALBOT_DEBUFF_UNSTABLE_AFFL] = true,},
+    ["MONK"] = { [HEALBOT_DEBUFF_UNSTABLE_AFFL] = true,},
 };
 
 local HealBot_Ignore_Movement_Debuffs = {
@@ -148,9 +148,9 @@ local xUnit=nil
 local xGUID = nil
 local utGUID=nil
 local uClass=nil
-local QuickHealth = LibStub("LibQuickHealth-2.0")
+local hbInspect = {}
 local LSM = LibStub("LibSharedMedia-3.0")
-local TalentQuery = LibStub:GetLibrary("LibTalentQuery-1.0")
+local HealBot_PeacemakerCacheTime, HealBot_PeacemakerCache = -1, false
 local HealBot_PlayerBuff={}
 local HealBot_CheckBuffs = {}
 local HealBot_ShortBuffs = {}
@@ -267,63 +267,128 @@ function HealBot_retHealBot_UseCrashProtection()
     return HealBot_luVars["UseCrashProtection"]
 end
 
-function HealBot_cpQueue(id, mName, mBody)
-    HealBot_luVars["cpMacro"]=GetTime()+8
-    if id==0 then
-        HealBot_luVars["cpSave0"]=true
-        HealBot_luVars["cpName0"]=mName
-        HealBot_luVars["cpBody0"]=mBody
-    elseif id==1 then
-        HealBot_luVars["cpSave1"]=true
-        HealBot_luVars["cpName1"]=mName
-        HealBot_luVars["cpBody1"]=mBody
-    elseif id==2 then
-        HealBot_luVars["cpSave2"]=true
-        HealBot_luVars["cpName2"]=mName
-        HealBot_luVars["cpBody2"]=mBody
-    elseif id==3 then
-        HealBot_luVars["cpSave3"]=true
-        HealBot_luVars["cpName3"]=mName
-        HealBot_luVars["cpBody3"]=mBody
-    else
-        HealBot_luVars["cpSave4"]=true
-        HealBot_luVars["cpName4"]=mName
-        HealBot_luVars["cpBody4"]=mBody
-    end
-end
+do
+    local cpPending = {}
 
-function HealBot_cpSaveAll()
-    HealBot_luVars["cpMacro"]=nil
-    if HealBot_luVars["cpSave0"] then
-        HealBot_luVars["cpSave0"]=nil
-        HealBot_cpSave(HealBot_luVars["cpName0"], HealBot_luVars["cpBody0"])
+    local function cpValid(id, body)
+        if type(body) ~= "string" or body == "" or #body > 255 then return false end
+        if id == 0 then
+            if body:match("^[1-4]:N$") then return true end
+            if not body:match("^[1-4]:H:") then return false end
+            local pos = 5
+            while pos <= #body do
+                local index, nextPos = body:match("^(%d+):[^:/\r\n]+:()", pos)
+                if not index or tonumber(index) < 1 or tonumber(index) > 50 then return false end
+                pos = nextPos
+            end
+            return true
+        end
+        local pos, count = 1, 0
+        while pos <= #body do
+            local label, unit, guid, nextPos = body:match("^([^:/\r\n]+):(%w+):(%x+):()", pos)
+            if not label or #label > 4 or #guid ~= 16 then return false end
+            local raid = tonumber(unit)
+            if unit ~= "p" and unit ~= "f" and not unit:match("^g[1-4]$") and
+               not (unit:match("^%d+$") and raid >= 1 and raid <= 40) then return false end
+            pos, count = nextPos, count + 1
+        end
+        return count <= 10
     end
-    if HealBot_luVars["cpSave1"] then
-        HealBot_luVars["cpSave1"]=nil
-        HealBot_cpSave(HealBot_luVars["cpName1"], HealBot_luVars["cpBody1"])
-    end
-    if HealBot_luVars["cpSave2"] then
-        HealBot_luVars["cpSave2"]=nil
-        HealBot_cpSave(HealBot_luVars["cpName2"], HealBot_luVars["cpBody2"])
-    end
-    if HealBot_luVars["cpSave3"] then
-        HealBot_luVars["cpSave3"]=nil
-        HealBot_cpSave(HealBot_luVars["cpName3"], HealBot_luVars["cpBody3"])
-    end
-    if HealBot_luVars["cpSave4"] then
-        HealBot_luVars["cpSave4"]=nil
-        HealBot_cpSave(HealBot_luVars["cpName4"], HealBot_luVars["cpBody4"])
-    end
-    HBmsg=HEALBOT_CP_MACRO_SAVE.."   "..date("%H:%M:%S", time())
-    HealBot_Options_cpMacroSave:SetText(HBmsg)
-end
 
-function HealBot_cpSave(mName, mBody)
-    z=GetMacroIndexByName(mName)
-    if (z or 0) == 0 then
-        z = CreateMacro(mName, 12, mBody, 1)
-    else
-        z = EditMacro(z, mName, 12, mBody)
+    local function cpSlot(id)
+        local name = HealBot_Config.CrashProtMacroName.."_"..id
+        local index = GetMacroIndexByName(name) or 0
+        if index == 0 then return 0 end
+        local base = MAX_ACCOUNT_MACROS or 120
+        if index <= base or index > base + (MAX_CHARACTER_MACROS or 30) or GetMacroInfo(index) ~= name then return -1 end
+        local raw = GetMacroBody(index)
+        if not raw then return -1 end
+        local marked = raw:sub(1,4) == "#HB:"
+        local body = marked and raw:sub(5) or raw
+        if not cpValid(id, body) then return -1 end
+        return index, body, marked
+    end
+
+    function HealBot_cpRead(id)
+        local _, body = cpSlot(id)
+        return body
+    end
+
+    local function cpAvailable()
+        local _, used = GetNumMacros()
+        local slots = (MAX_CHARACTER_MACROS or 30) - used
+        local legacy = false
+        for id = 0, 4 do
+            local index, body, marked = cpSlot(id)
+            if index < 0 then return false end
+            if index == 0 then slots = slots - 1
+            elseif not marked then legacy = true end
+        end
+        if legacy then
+            local header = HealBot_cpRead(0)
+            if not header then return false end
+            for id = 1, tonumber(header:sub(1,1)) do
+                if not HealBot_cpRead(id) then return false end
+            end
+        end
+        return slots >= 0
+    end
+
+    function HealBot_cpQueue(id, mName, mBody)
+        if id < 0 or id > 4 or mName ~= HealBot_Config.CrashProtMacroName.."_"..id then return end
+        for slot, data in pairs(cpPending) do
+            if data.name ~= HealBot_Config.CrashProtMacroName.."_"..slot then cpPending[slot] = nil end
+        end
+        cpPending[id] = {name=mName, body=mBody}
+        HealBot_luVars["cpMacro"] = GetTime()+8
+    end
+
+    local function cpWrite(id, data)
+        if InCombatLockdown() then return false end
+        local index, previous = cpSlot(id)
+        if index < 0 then return false end
+        if previous == data.body then return true end
+        local raw = "#HB:"..data.body
+        if index == 0 then
+            CreateMacro(data.name, 12, raw, 1)
+        else
+            EditMacro(index, data.name, 12, raw)
+        end
+        return HealBot_cpRead(id) == data.body
+    end
+
+    function HealBot_cpSaveAll()
+        if InCombatLockdown() or (HealBot_Options_CrashProtEditBox and GetCurrentKeyBoardFocus() == HealBot_Options_CrashProtEditBox) then
+            HealBot_luVars["cpMacro"] = GetTime()+1
+            return
+        end
+        HealBot_luVars["cpMacro"] = nil
+        local pending = cpPending
+        cpPending = {}
+        if not next(pending) or Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin] ~= 1 then return end
+        local ready = cpAvailable()
+        for id, data in pairs(pending) do
+            if data.name ~= HealBot_Config.CrashProtMacroName.."_"..id then return end
+            if not cpValid(id, data.body) or #data.body > 251 then ready = false end
+        end
+        for n = 1, 5 do
+            local id = n % 5
+            if ready and pending[id] then ready = cpWrite(id, pending[id]) end
+        end
+        if ready then
+            HealBot_Options_cpMacroSave:SetText(HEALBOT_CP_MACRO_SAVE.."   "..date("%H:%M:%S", time()))
+        else
+            HealBot_Options_cpMacroSave:SetText(MACRO.." - "..FAILED)
+        end
+    end
+
+    function HealBot_useCrashProtection()
+        local skin = Healbot_Config_Skins.Current_Skin
+        if Healbot_Config_Skins.CrashProt[skin] == 1 and not cpAvailable() then
+            Healbot_Config_Skins.CrashProt[skin] = 0
+            HealBot_Options_CrashProt:SetChecked(false)
+            HealBot_Options_cpMacroSave:SetText(MACRO.." - "..FAILED)
+        end
     end
 end
 
@@ -358,23 +423,12 @@ function HealBot_TooltipInit()
 end
 
 function HealBot_AddChat(HBmsg)
-    x=HealBot_Comms_GetChan("HBmsg");
-    if x and HealBot_SpamCnt < 24 then
-        HealBot_SpamCnt=HealBot_SpamCnt+1;
-        HBmsg="["..date("%H:%M", time()).."] "..HBmsg;
-        SendChatMessage(HBmsg , "CHANNEL", nil, x); 
-    elseif ( DEFAULT_CHAT_FRAME ) then
-        DEFAULT_CHAT_FRAME:AddMessage(HBmsg, 0.7, 0.7, 1.0);
+    if DEFAULT_CHAT_FRAME and HBmsg then
+        DEFAULT_CHAT_FRAME:AddMessage(HBmsg, 0.7, 0.7, 1.0)
     end
 end
 
-function HealBot_AddDebug(HBmsg)
-    x=HealBot_Comms_GetChan("HBmsg");
-    if x and HealBot_SpamCnt < 17 then
-        HealBot_SpamCnt=HealBot_SpamCnt+1;        
-        HBmsg="["..date("%H:%M", time()).."] DEBUG: "..HBmsg;
-        SendChatMessage(HBmsg , "CHANNEL", nil, x);
-    end
+function HealBot_AddDebug()
 end
 
 function HealBot_AddError(HBmsg)
@@ -383,7 +437,7 @@ function HealBot_AddError(HBmsg)
 end
 
 function HealBot_TogglePanel(HBpanel)
-    if not HBpanel then return end
+    if not HBpanel or (HBpanel == HealBot_Action and InCombatLockdown()) then return end
     if ( HBpanel:IsVisible() ) then
         HideUIPanel(HBpanel);
     else
@@ -779,46 +833,63 @@ function HealBot_Reset_Unit(hbGUID)
 end
 
 function HealBot_GetSpellName(id)
-    if (not id) then return nil end
-    sName, sRank = GetSpellName(id,BOOKTYPE_SPELL);
-    if (not sName) then
-        return nil;
+    if not id or id < 1 then return end
+    local name, rank = GetSpellBookItemName(id, BOOKTYPE_SPELL)
+    if not name then return end
+    if rank and rank ~= "" then return name, rank end
+    return name
+end
+
+local spellSlots
+local function IndexSpellBook()
+    local slots = {}
+    for tab=1,GetNumSpellTabs() do
+        local _, _, offset, count = GetSpellTabInfo(tab)
+        if offset and count then
+            for slot=offset+1,offset+count do
+                local name, rank = HealBot_GetSpellName(slot)
+                if name then
+                    slots[name] = slot
+                    if rank then slots[name.."("..rank..")"] = slot end
+                end
+            end
+        end
     end
-    if (not sRank or sRank=="") then
-        return sName;
-    end
-    return sName, sRank;
+    spellSlots = slots
 end
 
 function HealBot_GetSpellId(spellName)
-    if (not spellName) then return nil end
-    x,y = 1,0;
-    if HealBot_Spells[spellName] then   
-        if HealBot_Spells[spellName].x then return HealBot_Spells[spellName].x; end
-    end
-    while true do 
-        sName, sRank = GetSpellName(x,BOOKTYPE_SPELL);
-        if (sName) then
-            if (spellName == sName .. "(" .. sRank .. ")") then
-                return x;
-            end
-            if (spellName == sName) then
-                y=x;
-            end   
-        else
-            do break end
-        end
-        x = x + 1;
-    end
-    if y>0 then
-        return y
-    else
-        return nil;
+    if not spellName then return end
+    if not spellSlots then IndexSpellBook() end
+    return spellSlots[spellName]
+end
+
+function HealBot_Monk.spell(id)
+    local name=GetSpellInfo(id)
+    if not name or not IsSpellKnown(id) then return end
+    local slot=HealBot_GetSpellId(name)
+    if slot then
+        local kind,bookID=GetSpellBookItemInfo(slot,BOOKTYPE_SPELL)
+        if kind=="SPELL" and bookID==id then return name end
     end
 end
 
+function HealBot_Monk.spells(ids, list)
+    list=list or {}
+    local added={}
+    for _,name in ipairs(list) do added[name]=true end
+    for _,id in ipairs(ids) do
+        local name=HealBot_Monk.spell(id)
+        if name and not added[name] then
+            list[#list+1]=name
+            added[name]=true
+        end
+    end
+    return list
+end
+
 function HealBot_UnitHealth(hbGUID, unit)
-    x,y=nil,nil
+    local x, y
     if HealBot_unitHealth[hbGUID] then
         x=HealBot_unitHealth[hbGUID]
         y=HealBot_unitHealthMax[hbGUID]
@@ -826,14 +897,13 @@ function HealBot_UnitHealth(hbGUID, unit)
         x=UnitHealth(unit)
         y=UnitHealthMax(unit)
     end
-    if not x or not y then
+    if not x or not y or y <= 0 then
         if unit then
-            HealBot_AddDebug("HealBot_UnitHealth - Health(Max) is nil!  unit passed in = "..unit.." ("..UnitName(unit)..")")
+            HealBot_AddDebug("HealBot_UnitHealth - no health for "..unit)
         else
             HealBot_AddDebug("HealBot_UnitHealth - Health(Max) is nil! unitid is nil")
         end
-        x=500
-        y=1000
+        x, y = 0, 1
     end
     return x,y;
 end
@@ -1039,14 +1109,9 @@ function HealBot_OnUpdate(self)
             for s in pairs(HealBot_HealsIncEndTime) do
                 if HealBot_HealsIncEndTime[s]<GetTime() then
                     xGUID, casterName = string.split(":", s)
-                    if HealBot_IncHeals_retHealsIn(xGUID, "D")>0 then
-                        if HealBot_Config.HealCommMethod==1 then
-                            HealBot_IncHeals_HealsInUpdate(xGUID)
-                        else
-                            HealBot_IncHeals_resetIncHeals(xGUID, "D", casterName)
-                        end
-                    else
-                        HealBot_HealsIncEndTime[s]=nil
+                    HealBot_HealsIncEndTime[s] = nil
+                    if HealBot_Config.HealCommMethod ~= 1 then
+                        HealBot_IncHeals_resetIncHeals(xGUID, "D", casterName)
                     end
                 end
             end
@@ -1278,6 +1343,12 @@ function HealBot_OnUpdate(self)
                     elseif HealBot_Options_Timer[110] then
                         HealBot_Options_Timer[110]=nil
                         HealBot_Action_setRegisterForClicks()
+                    elseif HealBot_Options_Timer[111] then
+                        HealBot_Options_Timer[111]=nil
+                        HealBot_Action_UpdateVisibility()
+                    elseif HealBot_Options_Timer[112] then
+                        HealBot_Options_Timer[112]=nil
+                        HealBot_Action_Reset()
                     elseif HealBot_Options_Timer[120] then
                         HealBot_Options_Timer[120]=nil
                         HealBot_CheckZone();
@@ -1382,7 +1453,6 @@ function HealBot_OnUpdate(self)
                     HealBot_IsFighting = nil;
                 end
             end
-            HealBot_SpamCnt = 0;
             for xGUID,bType in pairs(HealBot_BarCheck) do
                 if Ti<5 then
                     if bType=="H" then
@@ -1586,11 +1656,12 @@ function HealBot_OnEvent(self, event, ...)
     if (event=="CHAT_MSG_ADDON") then
         HealBot_OnEvent_AddonMsg(self,arg1,arg2,arg3,arg4);
     elseif (event=="UNIT_AURA") then
-        HealBot_OnEvent_UnitAura(self,arg1);
-    elseif (event=="UNIT_HEALTH") or (event=="UNIT_MAXHEALTH") then
-        HealBot_OnEvent_UnitHealth(self,arg1,UnitHealth(arg1),UnitHealthMax(arg1));
-    elseif (event=="UnitHealthUpdated") then
-        HealBot_OnEvent_UnitHealth(self,arg1,arg2,arg3);
+        if arg1 == "player" then HealBot_PeacemakerCacheTime = -1 end
+        HealBot_OnEvent_UnitAura(self,arg1)
+    elseif event=="UNIT_HEALTH" or event=="UNIT_HEALTH_FREQUENT" or event=="UNIT_MAXHEALTH" then
+        HealBot_OnEvent_UnitHealth(self,arg1,UnitHealth(arg1),UnitHealthMax(arg1))
+    elseif event=="UNIT_HEAL_PREDICTION" or event=="UNIT_HEAL_ABSORB_AMOUNT_CHANGED" or event=="UNIT_ABSORB_AMOUNT_CHANGED" then
+        HealBot_IncHeals_UpdateUnit(arg1)
     elseif (event=="UNIT_COMBAT") or (event=="UNIT_THREAT_SITUATION_UPDATE") then
         if arg1 then HealBot_OnEvent_UnitCombat(self,arg1); end
     elseif (event=="UNIT_SPELLCAST_START") then
@@ -1607,14 +1678,17 @@ function HealBot_OnEvent(self, event, ...)
         HealBot_OnEvent_PlayerRegenEnabled(self);
     elseif (event=="UNIT_NAME_UPDATE") then
         HealBot_OnEvent_UnitNameUpdate(self,arg1)
-    elseif (event=="UNIT_MANA") or (event=="UNIT_RAGE") or (event=="UNIT_ENERGY") or (event=="UNIT_RUNIC_POWER") or (event=="UNIT_MAXRAGE") or (event=="UNIT_MAXENERGY") or (event=="UNIT_MAXRUNIC_POWER") then
-        HealBot_OnEvent_UnitMana(self,arg1);
-    elseif (event=="UNIT_MAXMANA") then 
-        HealBot_OnEvent_UnitMaxMana(self,arg1);
+    elseif event=="UNIT_POWER" or event=="UNIT_DISPLAYPOWER" then
+        HealBot_OnEvent_UnitMana(self,arg1)
+    elseif event=="UNIT_MAXPOWER" then
+        if not arg2 or arg2=="MANA" then HealBot_OnEvent_UnitMaxMana(self,arg1) end
+        HealBot_OnEvent_UnitMana(self,arg1)
     elseif (event=="CHAT_MSG_SYSTEM") then
         HealBot_OnEvent_SystemMsg(self,arg1);
-    elseif (event=="PARTY_MEMBERS_CHANGED") then
-        HealBot_OnEvent_PartyMembersChanged(self);
+    elseif event=="GROUP_ROSTER_UPDATE" then
+        HealBot_OnEvent_RaidRosterUpdate(self)
+        HealBot_OnEvent_PartyMembersChanged(self)
+        HealBot_SetAddonComms()
     elseif (event=="RAID_TARGET_UPDATE") then
         if Healbot_Config_Skins.ShowRaidIcon[Healbot_Config_Skins.Current_Skin]==1 then HealBot_OnEvent_RaidTargetUpdate(self); end
     elseif (event=="PLAYER_TARGET_CHANGED") then
@@ -1627,9 +1701,7 @@ function HealBot_OnEvent(self, event, ...)
         HealBot_OnEvent_PlayerEquipmentChanged(self,arg1);
     elseif (event=="UNIT_PET") then
         HealBot_OnEvent_PartyPetChanged(self);
-    elseif (event=="RAID_ROSTER_UPDATE") then
-        HealBot_OnEvent_RaidRosterUpdate(self);
-    elseif (event=="LEARNED_SPELL_IN_TAB") then
+    elseif event=="LEARNED_SPELL_IN_TAB" or event=="SPELLS_CHANGED" then
         HealBot_OnEvent_SpellsChanged(self,arg1);
     elseif (event=="UNIT_ENTERED_VEHICLE") then
         HealBot_OnEvent_VehicleChange(self, arg1, true)
@@ -1641,12 +1713,14 @@ function HealBot_OnEvent(self, event, ...)
         HealBot_OnEvent_PlayerEnteringWorld(self);
     elseif (event=="PLAYER_LEAVING_WORLD") then
         HealBot_OnEvent_PlayerLeavingWorld(self);
-    elseif (event=="CHARACTER_POINTS_CHANGED") then
-        HealBot_OnEvent_TalentsChanged(self);
-    elseif (event=="PLAYER_TALENT_UPDATE_EX") then
-        HealBot_OnEvent_TalentsUpdateEx(self);
-    elseif (event=="TalentQuery_Ready") or (event=="TalentQuery_Ready_Outsider") then
-        HealBot_GetUnitTalentInfo(arg1, arg2, arg3)
+    elseif event=="CHARACTER_POINTS_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="PLAYER_TALENT_UPDATE_EX" then
+        HealBot_OnEvent_TalentsUpdateEx(self)
+    elseif event=="INSPECT_READY" and hbInspect.unit and arg1==hbInspect.id then
+        if UnitGUID(hbInspect.unit)==arg1 then
+            HealBot_GetTalentInfo(arg1, hbInspect.unit)
+        end
+        hbInspect.unit, hbInspect.id = nil, nil
+        HealBot_InspectUnit = false
     elseif (event=="ZONE_CHANGED_NEW_AREA") then
         HealBot_OnEvent_ZoneChanged(self);
     elseif (event=="READY_CHECK") then
@@ -1671,12 +1745,12 @@ function HealBot_OnEvent_VariablesLoaded(self)
     HealBot_Config.HealBot_ButtonPosition, HealBot_Config.ButtonShown=nil, nil
     table.foreach(HealBot_ConfigDefaults, function (key,val)
         if not HealBot_Config[key] then
-            HealBot_Config[key] = val;
+            HealBot_Config[key] = type(val)=="table" and CopyTable(val) or val;
         end
     end);
     table.foreach(HealBot_GlobalsDefaults, function (key,val)
         if not HealBot_Globals[key] then
-            HealBot_Globals[key] = val;
+            HealBot_Globals[key] = type(val)=="table" and CopyTable(val) or val;
         end
     end);
     table.foreach(HealBot_Config_SkinsDefaults, function (key,val)
@@ -1684,6 +1758,18 @@ function HealBot_OnEvent_VariablesLoaded(self)
             Healbot_Config_Skins[key] = val;
         end
     end);
+    for _,key in ipairs({"EmergIncMelee","EmergIncRange","EmergIncHealers","EmergIncCustom"}) do
+        if HealBot_Config[key][HEALBOT_MONK]==nil then
+            HealBot_Config[key][HEALBOT_MONK]=HealBot_ConfigDefaults[key][HEALBOT_MONK]
+        end
+    end
+    for _,key in ipairs({"WatchHoT","HoTReserve"}) do
+        local settings=HealBot_Globals[key]
+        settings.MONK=settings.MONK or {}
+        for name,value in pairs(HealBot_GlobalsDefaults[key].MONK) do
+            if settings.MONK[name]==nil then settings.MONK[name]=value end
+        end
+    end
     if HealBot_Config.HealBot_Enable_MouseWheel==1 then
         HealBot_Action:EnableMouseWheel(1)  
         HealBot_Action:SetScript("OnMouseWheel", function(self, delta)
@@ -1695,7 +1781,6 @@ function HealBot_OnEvent_VariablesLoaded(self)
     HealBot_PlayerRace, HealBot_PlayerRaceEN=UnitRace("player")
     HealBot_PlayerName=UnitName("player")
     HealBot_InitSpells()
-    HealBot_Options_InitBuffClassList()
     HealBot_Vers[HealBot_PlayerName]=HEALBOT_VERSION
 	HealBot_luVars["TargetUnitID"]="player"
     if strsub(HealBot_PlayerClassEN,1,4)==HealBot_Class_En[HEALBOT_PRIEST] then
@@ -1769,20 +1854,9 @@ function HealBot_OnEvent_VariablesLoaded(self)
         HealBot_ShortBuffs[HEALBOT_BATTLE_SHOUT]=true
         HealBot_ShortBuffs[HEALBOT_COMMANDING_SHOUT]=true
     end
-    if HealBot_Config.EnLibQuickHealth==1 then
-        QuickHealth.RegisterCallback(self, "UnitHealthUpdated", function(event, unitID, health, healthMax)
-            HealBot_OnEvent(self, "UnitHealthUpdated", unitID, health, healthMax)
-        end);
-    else
-        QuickHealth.eventFrame:UnregisterAllEvents()
+    for _, prefix in ipairs({"HealBot", "CTRA", HealBot_IncHeals_retAddonCommsID()}) do
+        RegisterAddonMessagePrefix(prefix)
     end
-    TalentQuery.RegisterCallback(self, "TalentQuery_Ready", function(event, name, realm, unitid)
-        HealBot_OnEvent(self, "TalentQuery_Ready", name, realm, unitid)
-    end);
-    TalentQuery.RegisterCallback(self, "TalentQuery_Ready_Outsider", function(event, name, realm, unitid)
-        HealBot_OnEvent(self, "TalentQuery_Ready_Outsider", name, realm, unitid)
-    end);
-    HealBot_IncHeals_Init()
     HealBot_Options_HealCommMethod_SetWarning()
     HealBot_Options_Init(1)
     HealBot_Options_Init(9)
@@ -1832,7 +1906,7 @@ function HealBot_OnEvent_VariablesLoaded(self)
     HealBot_SkinsSubFrameSelectHealAlertFrame:GetStatusBarTexture():SetHorizTile(false)
     HealBot_SkinsSubFrameSelectHealRaidFrame:GetStatusBarTexture():SetHorizTile(false)
     HealBot_SkinsSubFrameSelectHealSortFrame:GetStatusBarTexture():SetHorizTile(false)
-    LibStub("LibDBIcon-1.0"):Register("HealBot", LibStub("LibDataBroker-1.1"):NewDataObject("HealBot", {
+    local launcher = {
         type="launcher",
         icon=[[Interface\AddOns\HealBot\Images\HealBot]],
         iconR=1, iconG=1, iconB=0,
@@ -1844,41 +1918,28 @@ function HealBot_OnEvent_VariablesLoaded(self)
         OnTooltipShow=function(tooltip)
             tooltip:SetText(HEALBOT_BUTTON_TOOLTIP, 1, 1, 1)
         end,
-    }), HealBot_Config.MinimapIcon)
+    }
+    if not TitanPanelHealBotButton then
+        launcher = LibStub("LibDataBroker-1.1"):NewDataObject("HealBot", launcher)
+    end
+    LibStub("LibDBIcon-1.0"):Register("HealBot", launcher, HealBot_Config.MinimapIcon)
+    HealBot_TitanHealBot_Toggle()
     HealBot_setOptions_Timer(200)
     HealBot_luVars["UseCrashProtection"]=GetTime()+HealBot_Config.CrashProtStartTime
-end
-
-function HealBot_useCrashProtection()
-    _,z = GetNumMacros()
-    x=18-z
-    if Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin]==1 then
-        y=0
-        for z=0,5 do
-            w=GetMacroBody(HealBot_Config.CrashProtMacroName.."_"..z)
-            if w then
-                x=x+1
-            end
-        end
-    end
-    if x<5 then
-        Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin]=0
-        HealBot_Options_CrashProt:SetChecked(Healbot_Config_Skins.CrashProt[Healbot_Config_Skins.Current_Skin])
-        HealBot_Options_CrashProt:Disable();
-    end
 end
 
 function HealBot_Load(hbCaller)
     HealBot_useCrashProtection()
     HealBot_Options_Set_Current_Skin()
-    if not HealBot_Config.DisabledKeyCombo then 
+    if not HealBot_Config.DisabledKeyCombo then
+        if HealBot_PlayerClassEN=="MONK" and not HealBot_Config.EnabledKeyCombo then IndexSpellBook() end
         HealBot_InitNewChar(HealBot_PlayerClassEN)
     end
     HealBot_Options_SetSkins();
     HealBot_PlayerGUID=UnitGUID("player")
     HealBot_PlayerBuff[HealBot_PlayerGUID]={}
     if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==0 then HealBot_Config.ActionVisible=1; end
-    if HealBot_Config.DisableHealBot==0 and HealBot_Config.ActionVisible==1 then HealBot_Action:Show() end
+    HealBot_Action_UpdateVisibility()
     if not HealBot_IsFighting then
         HealBot_RecalcParty(nil);
     else
@@ -1903,6 +1964,10 @@ end
 local hbClassHoTwatch={}
 function HealBot_configClassHoT(class, race)
     hbClassHoTwatch=HealBot_Globals.WatchHoT[class] or {}
+    for name in pairs(HealBot_Monk.auras) do
+        local mode=hbClassHoTwatch[name]
+        HealBot_Watch_HoT[name]=mode==3 and "A" or mode==2 and class=="MONK" and "C" or nil
+    end
 
     if hbClassHoTwatch[HEALBOT_GUARDIAN_SPIRIT]==3 then
         HealBot_Watch_HoT[HEALBOT_GUARDIAN_SPIRIT]="A"
@@ -2548,19 +2613,26 @@ function HealBot_Register_Events()
         HealBot:RegisterEvent("PLAYER_REGEN_DISABLED");
         HealBot:RegisterEvent("PLAYER_REGEN_ENABLED");
         HealBot:RegisterEvent("PLAYER_TARGET_CHANGED");
-        HealBot:RegisterEvent("PARTY_MEMBERS_CHANGED");
+        HealBot:RegisterEvent("GROUP_ROSTER_UPDATE")
         HealBot:RegisterEvent("PLAYER_FOCUS_CHANGED");
         HealBot:RegisterEvent("UNIT_ENTERED_VEHICLE");
         HealBot:RegisterEvent("UNIT_EXITED_VEHICLE");
         HealBot:RegisterEvent("UNIT_EXITING_VEHICLE");
         HealBot:RegisterEvent("UNIT_HEALTH");
         HealBot:RegisterEvent("UNIT_MAXHEALTH");
-        HealBot:RegisterEvent("UNIT_MAXMANA")
+        HealBot:RegisterEvent("UNIT_MAXPOWER")
+        HealBot:RegisterEvent("UNIT_HEAL_PREDICTION")
+        HealBot:RegisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
+        HealBot:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
+        if HealBot_Config.EnLibQuickHealth == 1 then HealBot:RegisterEvent("UNIT_HEALTH_FREQUENT") end
         if Healbot_Config_Skins.bar2size[Healbot_Config_Skins.Current_Skin]>0 then HealBot_Register_Mana() end
-        HealBot:RegisterEvent("LEARNED_SPELL_IN_TAB");
+        HealBot:RegisterEvent("LEARNED_SPELL_IN_TAB")
+        HealBot:RegisterEvent("SPELLS_CHANGED")
         HealBot:RegisterEvent("UNIT_SPELLCAST_START");
         HealBot:RegisterEvent("UNIT_AURA");
-        HealBot:RegisterEvent("CHARACTER_POINTS_CHANGED");
+        HealBot:RegisterEvent("CHARACTER_POINTS_CHANGED")
+        HealBot:RegisterEvent("PLAYER_TALENT_UPDATE")
+        HealBot:RegisterEvent("INSPECT_READY")
         if HealBot.RegisterCustomEvent then HealBot:RegisterCustomEvent("PLAYER_TALENT_UPDATE_EX") end
         HealBot:RegisterEvent("UNIT_INVENTORY_CHANGED");
         HealBot:RegisterEvent("CHAT_MSG_ADDON");
@@ -2570,12 +2642,8 @@ function HealBot_Register_Events()
         HealBot:RegisterEvent("UNIT_NAME_UPDATE");
         if Healbot_Config_Skins.ShowAggro[Healbot_Config_Skins.Current_Skin]==1 then HealBot_Register_Aggro() end
         HealBot:RegisterEvent("ZONE_CHANGED_NEW_AREA");
-        HealBot:RegisterEvent("RAID_ROSTER_UPDATE");
         if Healbot_Config_Skins.ShowRaidIcon[Healbot_Config_Skins.Current_Skin]==1 then HealBot:RegisterEvent("RAID_TARGET_UPDATE") end
         if Healbot_Config_Skins.ReadyCheck[Healbot_Config_Skins.Current_Skin]==1 then HealBot_Register_ReadyCheck() end
-    --    HealBot:RegisterEvent("INSPECT_TALENT_READY");
-    --    HealBot:RegisterEvent("PARTY_MEMBER_DISABLE");
-    --    HealBot:RegisterEvent("PARTY_MEMBER_ENABLE");
     end
     HealBot:RegisterEvent("UNIT_SPELLCAST_SENT");
     HealBot:RegisterEvent("CHAT_MSG_ADDON");
@@ -2613,68 +2681,31 @@ function HealBot_UnRegister_ReadyCheck()
 end
 
 function HealBot_Register_Mana()
-    HealBot:RegisterEvent("UNIT_MANA")
-    HealBot:RegisterEvent("UNIT_RAGE")
-    HealBot:RegisterEvent("UNIT_ENERGY")
-    HealBot:RegisterEvent("UNIT_RUNIC_POWER")
-    HealBot:RegisterEvent("UNIT_MAXRAGE")
-    HealBot:RegisterEvent("UNIT_MAXENERGY")
-    HealBot:RegisterEvent("UNIT_MAXRUNIC_POWER")
+    HealBot:RegisterEvent("UNIT_POWER")
+    HealBot:RegisterEvent("UNIT_DISPLAYPOWER")
     for xGUID,_ in pairs(HealBot_UnitID) do
         HealBot_CheckPower(xGUID)
     end
 end
 
 function HealBot_UnRegister_Mana()
-    HealBot:UnregisterEvent("UNIT_MANA")
-    HealBot:UnregisterEvent("UNIT_RAGE")
-    HealBot:UnregisterEvent("UNIT_ENERGY")
-    HealBot:UnregisterEvent("UNIT_RUNIC_POWER")
-   -- HealBot:UnregisterEvent("UNIT_MAXMANA")
-    HealBot:UnregisterEvent("UNIT_MAXRAGE")
-    HealBot:UnregisterEvent("UNIT_MAXENERGY")
-    HealBot:UnregisterEvent("UNIT_MAXRUNIC_POWER")
+    HealBot:UnregisterEvent("UNIT_POWER")
+    HealBot:UnregisterEvent("UNIT_DISPLAYPOWER")
 end
 
 function HealBot_UnRegister_Events()
-
---    HealBot:UnregisterEvent("ZONE_CHANGED_NEW_AREA");
---    HealBot:UnregisterEvent("PLAYER_REGEN_DISABLED");
---    HealBot:UnregisterEvent("PLAYER_REGEN_ENABLED");
---    HealBot:UnregisterEvent("UNIT_ENTERED_VEHICLE");
---    HealBot:UnregisterEvent("UNIT_EXITED_VEHICLE");
---    HealBot:UnregisterEvent("UNIT_EXITING_VEHICLE");
---    HealBot:UnregisterEvent("PLAYER_TARGET_CHANGED");
---    HealBot:UnregisterEvent("PLAYER_FOCUS_CHANGED");
---    HealBot:UnregisterEvent("PARTY_MEMBERS_CHANGED");
---    HealBot:UnregisterEvent("UNIT_HEALTH");
---    HealBot_UnRegister_Mana()
---    HealBot:UnregisterEvent("LEARNED_SPELL_IN_TAB");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_SENT");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_START");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_STOP");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_FAILED");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED");
---    HealBot:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED");
---    HealBot:UnregisterEvent("UNIT_AURA");
---    HealBot:UnregisterEvent("CHARACTER_POINTS_CHANGED");
---    HealBot:UnregisterEvent("UNIT_INVENTORY_CHANGED");
---    HealBot:UnregisterEvent("CHAT_MSG_ADDON");
---    HealBot:UnregisterEvent("CHAT_MSG_SYSTEM");
---    HealBot:UnregisterEvent("MODIFIER_STATE_CHANGED");
---    HealBot:UnregisterEvent("UNIT_PET");
---    HealBot:UnregisterEvent("UNIT_NAME_UPDATE");
---    HealBot:UnregisterEvent("RAID_ROSTER_UPDATE");
---    HealBot:UnregisterEvent("INSPECT_TALENT_READY");
---    HealBot_UnRegister_Aggro()
-    
+    if HealBot.UnregisterCustomEvent then HealBot:UnregisterCustomEvent("PLAYER_TALENT_UPDATE_EX") end
+    HealBot:UnregisterAllEvents()
+    HealBot:RegisterEvent("PLAYER_ENTERING_WORLD")
+    HealBot:RegisterEvent("PLAYER_LEAVING_WORLD")
+    HealBot:RegisterEvent("PLAYER_REGEN_DISABLED")
+    HealBot:RegisterEvent("PLAYER_REGEN_ENABLED")
+    hbInspect.unit, hbInspect.id = nil, nil
+    HealBot_InspectUnit = false
     HB_Timer1=0.5
     HB_Timer2=0.2
     HB_Timer3=0.025
     HealBot_Action_Set_Timers(true)
-    
---    HealBot:UnregisterEvent("PARTY_MEMBER_DISABLE");
---    HealBot:UnregisterEvent("PARTY_MEMBER_ENABLE");
 end
 
 local aUnit,oUnit,eUnit=nil,nil,nil
@@ -2904,11 +2935,11 @@ function HealBot_OnEvent_AddonMsg(self,addon_id,msg,distribution,sender_id)
                 HealBot_Comms_SendAddonMsg("HealBot", ">> SendVersion <<=>> "..sender.." <<=>> Version="..HEALBOT_VERSION, HealBot_AddonMsgType, HealBot_PlayerName)
             elseif datatype=="SendVersion" then
                 HealBot_Vers[sender_id]=strsub(datamsg,9,-1)
-                HealBot_AddDebug(sender_id..":  "..datamsg);
                 HealBot_Comms_CheckVer(sender_id, strsub(datamsg,9,-1))
             end
         else
             datatype, datamsg, hbExtra1, hbExtra2 = string.split(":", inc_msg)
+            if (datatype=="S" or datatype=="H" or datatype=="C" or datatype=="X") and (not datamsg or datamsg=="") then return end
             if datatype=="R" then
                 HealBot_RequestVer=sender_id
                 if HealBot_Options_Timer[130] then HealBot_Options_Timer[130]=nil end
@@ -2921,7 +2952,6 @@ function HealBot_OnEvent_AddonMsg(self,addon_id,msg,distribution,sender_id)
                         HealBot_IncHeals_removehbCommsUsers(sender_id)
                     end
                 end
-                HealBot_AddDebug(sender_id..":  "..datamsg);
                 HealBot_Comms_CheckVer(sender_id, datamsg)
             elseif datatype=="G" then
                 HealBot_Comms_SendAddonMsg("HealBot", "H:"..HEALBOT_VERSION, 4, sender_id)
@@ -2935,25 +2965,12 @@ function HealBot_OnEvent_AddonMsg(self,addon_id,msg,distribution,sender_id)
                 end
             elseif datatype=="H" then
                 HealBot_Vers[sender_id]=datamsg
-                HealBot_AddDebug(sender_id..":  "..datamsg);
                 HealBot_Comms_CheckVer(sender_id, datamsg)
                 HealBot_Options_setMyGuildMates(sender_id)
             elseif datatype=="C" then
                 HealBot_Vers[sender_id]=datamsg
-                HealBot_AddDebug(sender_id..":  "..datamsg);
                 HealBot_Comms_CheckVer(sender_id, datamsg)
                 HealBot_Options_setMyFriends(sender_id)
-            elseif datatype=="S" then
-                HealBot_Vers[sender_id]=datamsg
-                if hbExtra1 then
-                    if hbExtra1=="V" then
-                        HealBot_IncHeals_sethbCommsUsers(sender_id)
-                    else
-                        HealBot_IncHeals_removehbCommsUsers(sender_id)
-                    end
-                end
-                HealBot_AddDebug(sender_id..":  "..datamsg);
-                HealBot_Comms_CheckVer(sender_id, datamsg)
             elseif datatype=="X" and HealBot_Config.AcceptSkins==1 then
                 HealBot_Options_ShareSkinRec("X", sender_id.."!"..datamsg)
             elseif datatype=="Y" then
@@ -3089,7 +3106,7 @@ function HealBot_OnEvent_RaidRosterUpdate(self)
     end
     y = 0
     w = 0
-    for i=1,GetNumRaidMembers() do
+    for i=1,IsInRaid() and GetNumGroupMembers() or 0 do
         xUnit = "raid"..i
         xGUID=UnitGUID(xUnit)
         if xGUID then
@@ -3411,14 +3428,15 @@ local hbExcludeSpells = { [67358]="Rejuvenating",
                         }
                         
 function HealBot_HasUnitBuff(buffName, unit, casterUnitID)
-    if UnitExists(unit) then
+    if unit and UnitExists(unit) then
         k = 1
         while true do
-            x,_,iTexture,bCount,_,_,expirationTime, caster,_,_,spellID = UnitAura(unit, k, "HELPFUL"); 
+            local duration
+            x,_,iTexture,bCount,_,duration,expirationTime,caster,_,_,spellID = UnitAura(unit, k, "HELPFUL")
             if x then
                 if x==buffName and casterUnitID==caster and not hbExcludeSpells[spellID] then
                     if not HealBot_HoT_Texture[buffName] then HealBot_HoT_Texture[buffName]=iTexture end
-                    return true, expirationTime, bCount
+                    return true, expirationTime, bCount, duration
                 end
                 k=k+1
             else
@@ -3452,8 +3470,9 @@ function HealBot_HasMyBuffs(hbGUID)
             bName,_,iTexture,bCount,_,_,expirationTime, caster,_,_,spellID = UnitAura(xUnit, k, "HELPFUL"); 
             if bName then
                 y=HealBot_Watch_HoT[bName] or "nil"
-                if caster and (y=="A" or (y=="C" and caster=="player")) and not hbExcludeSpells[spellID] then
-                    hbHoTcaster=UnitGUID(caster).."!" 
+                local casterID = caster and UnitGUID(caster)
+                if casterID and (y=="A" or (y=="C" and casterID==HealBot_PlayerGUID)) and not hbExcludeSpells[spellID] then
+                    hbHoTcaster=casterID.."!"
                     if bName==HEALBOT_INNER_FOCUS or bName==HEALBOT_NATURE_SWIFTNESS or (expirationTime or 0)==0 then expirationTime=hbNoEndTime end
                     if not HealBot_Player_HoT[hbGUID] then HealBot_Player_HoT[hbGUID]={} end
                     if not HealBot_Player_HoT_Icons[hbGUID] then HealBot_Player_HoT_Icons[hbGUID]={} end
@@ -3496,9 +3515,11 @@ function HealBot_HasMyBuffs(hbGUID)
         end
         if not HoTActive and (HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="A" or HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="C") then
             bName,_,iTexture,bCount,_,_,expirationTime, caster,_,_,spellID = UnitDebuff(xUnit, HEALBOT_DEBUFF_WEAKENED_SOUL); 
-            if bName and caster then
-                if (HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="A" or (HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="C" and caster=="player")) then
-                    hbHoTcaster=UnitGUID(caster).."!" 
+            local casterID = caster and UnitGUID(caster)
+            if bName and casterID then
+                if HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="A" or (HealBot_Watch_HoT[HEALBOT_POWER_WORD_SHIELD]=="C" and casterID==HealBot_PlayerGUID) then
+                    hbHoTcaster=casterID.."!"
+                    expirationTime = expirationTime or hbNoEndTime
                     if not HealBot_Player_HoT[hbGUID] then HealBot_Player_HoT[hbGUID]={} end
                     if not HealBot_Player_HoT_Icons[hbGUID] then HealBot_Player_HoT_Icons[hbGUID]={} end
                     if not HealBot_Player_HoT_Icons[hbGUID][hbHoTcaster..HEALBOT_POWER_WORD_SHIELD] then HealBot_Player_HoT_Icons[hbGUID][hbHoTcaster..HEALBOT_POWER_WORD_SHIELD]=0 end
@@ -3993,7 +4014,7 @@ function HealBot_CheckUnitBuffs(hbGUID)
                     end
                 elseif HealBot_BuffNameSwap[HealBot_BuffWatch[k]] then
                     checkthis=HealBot_BuffNameSwap[HealBot_BuffWatch[k]];
-                    if not PlayerBuffs[checkthis] then
+                    if not PlayerBuffs[checkthis] and not (HealBot_PlayerClassEN=="MONK" and checkthis==HEALBOT_BLESSING_OF_KINGS and PlayerBuffs[HEALBOT_GREATER_BLESSING_OF_KINGS]) then
                         bName=HealBot_BuffWatch[k];
                         break
                     end
@@ -4054,7 +4075,6 @@ function HealBot_OnEvent_PlayerRegenDisabled(self)
         end
         if HealBot_UnitID[HealBot_PlayerGUID] then HealBot_DelayDebuffCheck[HealBot_PlayerGUID]="S"; end
     end
-    if Healbot_Config_Skins.AutoClose[Healbot_Config_Skins.Current_Skin]==1 and HealBot_Config.ActionVisible==0 and HealBot_Config.DisableHealBot==0 then HealBot_TogglePanel(HealBot_Action) end
     if Healbot_Config_Skins.ShowAggro[Healbot_Config_Skins.Current_Skin]==1 then HealBot_OnEvent_UnitCombat(self,"player") end
     if Healbot_Config_Skins.HighLightTargetBarInCombat[Healbot_Config_Skins.Current_Skin]==0 and HealBot_luVars["HighlightTarget"] then
         if (HealBot_Action_retAggro(HealBot_UnitGUID(HealBot_luVars["HighlightTarget"])) or "z")=="h" then
@@ -4173,7 +4193,7 @@ function HealBot_RaidUnit(unit,hbGUID,unitName)
             unit=nil
             if unitName==HealBot_PlayerName then
                 unit="player"
-            elseif GetNumRaidMembers()>0 then
+            elseif IsInRaid() then
                 for j=1,40 do
                     xUnit = "raid"..j
                     if UnitExists(xUnit) and UnitName(xUnit)==unitName then
@@ -4186,7 +4206,7 @@ function HealBot_RaidUnit(unit,hbGUID,unitName)
                         do break end
                     end
                 end
-            elseif GetNumPartyMembers()>0 then
+            elseif GetNumSubgroupMembers()>0 then
                 for j=1,4 do
                     xUnit = "party"..j
                     if UnitExists(xUnit) and UnitName(xUnit)==unitName then
@@ -4213,7 +4233,7 @@ function HealBot_RaidUnit(unit,hbGUID,unitName)
             unit="player"
         elseif Healbot_Config_Skins.SetFocusBar[Healbot_Config_Skins.Current_Skin]==1 and HealBot_UnitGUID("focus")==hbGUID then
             unit="focus"
-        elseif unit and GetNumRaidMembers()>0 then
+        elseif unit and IsInRaid() then
             if unit~="unknown" and HealBot_UnitID[hbGUID] and HealBot_UnitGUID(HealBot_UnitID[hbGUID])==hbGUID then
                 unit=HealBot_UnitID[hbGUID]
             else
@@ -4230,7 +4250,7 @@ function HealBot_RaidUnit(unit,hbGUID,unitName)
                     end
                 end
             end
-        elseif unit and GetNumPartyMembers()>0 then
+        elseif unit and GetNumSubgroupMembers()>0 then
             if unit~="unknown" and HealBot_UnitID[hbGUID] and HealBot_UnitGUID(HealBot_UnitID[hbGUID])==hbGUID then
                 unit=HealBot_UnitID[hbGUID]
             else
@@ -4253,34 +4273,12 @@ function HealBot_RaidUnit(unit,hbGUID,unitName)
 end
 
 function HealBot_UnitGUID(unit)
-    if not unit or not UnitExists(unit) then
-        xGUID=nil
-    else
-        s=string.gsub(UnitName(unit), " ", "")
-        if unit=="pet" then
-            xGUID=UnitGUID("player")..s
-            HealBot_PetGUID[UnitGUID(unit)]=xGUID
-        elseif strsub(unit,1,7)=="raidpet" then
-            if strsub(unit,8) and UnitGUID("raid"..strsub(unit,8)) then
-                xGUID=UnitGUID("raid"..strsub(unit,8))..s
-                HealBot_PetGUID[UnitGUID(unit)]=xGUID
-            else
-                HealBot_AddDebug("No owner found for pet "..unit.." ("..s..")")
-                xGUID=UnitGUID(unit)
-            end
-        elseif strsub(unit,1,8)=="partypet" then
-            if strsub(unit,9) and UnitGUID("party"..strsub(unit,9)) then
-                xGUID=UnitGUID("party"..strsub(unit,9))..s
-                HealBot_PetGUID[UnitGUID(unit)]=xGUID
-            else
-                HealBot_AddDebug("No owner found for pet "..unit.." ("..s..")")
-                xGUID=UnitGUID(unit)
-            end
-        else
-            xGUID=UnitGUID(unit)
-        end
+    if not unit then return end
+    local id = UnitGUID(unit)
+    if id and (unit == "pet" or unit:match("^raidpet%d+$") or unit:match("^partypet%d+$")) then
+        HealBot_PetGUID[id] = id
     end
-    return xGUID
+    return id
 end
 
 function HealBot_retPetGUID(hbGUID)
@@ -4357,8 +4355,9 @@ function HealBot_OnEvent_PartyMembersChanged(self)
 end
 
 function HealBot_PartyUpdate_CheckSkin()
-    _,z = IsInInstance()
-    x = GetInstanceDifficulty()
+    local _, instanceType, difficulty, _, maxPlayers = GetInstanceInfo()
+    local members = GetNumGroupMembers()
+    z = instanceType or select(2, IsInInstance())
     HealBot_luVars["CheckSkin"]=nil
     if z == "arena" then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=7 then
@@ -4371,7 +4370,7 @@ function HealBot_PartyUpdate_CheckSkin()
             end
         end
     elseif z=="pvp" then
-        if GetNumRaidMembers()>19 then
+        if members>19 then
             if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=10 then
                 for x in pairs (Healbot_Config_Skins.Skins) do
                     if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==10 then
@@ -4381,7 +4380,7 @@ function HealBot_PartyUpdate_CheckSkin()
                     end
                 end
             end
-        elseif GetNumRaidMembers()>11 then
+        elseif members>11 then
             if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=9 then
                 for x in pairs (Healbot_Config_Skins.Skins) do
                     if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==9 then
@@ -4402,7 +4401,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif x==4 or (x==2 and GetNumRaidMembers()>17) then 
+    elseif z=="raid" and (maxPlayers==25 or difficulty==4 or difficulty==6) then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=5 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==5 then
@@ -4412,7 +4411,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif x==3 then
+    elseif z=="raid" and (maxPlayers==10 or difficulty==3 or difficulty==5) then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=4 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==4 then
@@ -4422,7 +4421,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif GetNumRaidMembers()>29 then
+    elseif members>29 then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=6 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==6 then
@@ -4432,7 +4431,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif GetNumRaidMembers()>17 then
+    elseif members>17 then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=5 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==5 then
@@ -4442,7 +4441,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif GetNumRaidMembers()>5 then
+    elseif members>5 then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=4 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==4 then
@@ -4452,7 +4451,7 @@ function HealBot_PartyUpdate_CheckSkin()
                 end
             end
         end
-    elseif GetNumPartyMembers()>0 then
+    elseif IsInGroup() then
         if HealBot_Config.SkinDefault[Healbot_Config_Skins.Current_Skin]~=3 then
             for x in pairs (Healbot_Config_Skins.Skins) do
                 if HealBot_Config.SkinDefault[Healbot_Config_Skins.Skins[x]]==3 then
@@ -4546,7 +4545,7 @@ function HealBot_retHbFocus(unitName)
 end
 
 function HealBot_OnEvent_ReadyCheck(self,unitName,timer)
-    local isLeader = IsRaidLeader() or IsRaidOfficer() or IsPartyLeader()
+    local isLeader = UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")
     if isLeader then
         HealBot_luVars["rcEnd"]=nil
 		HealBot_luVars["isLeader"]=true
@@ -4625,13 +4624,11 @@ end
 function HealBot_OnEvent_RaidTargetUpdate(self)
     for _,xUnit in pairs(HealBot_UnitID) do
         if UnitExists(xUnit) then 
-            x=GetRaidTargetIndex(xUnit)
-            if x then
-                if HealBot_RaidTargetChecked(x) then
-                    HealBot_TargetIcons[xUnit]=x
-                    if HealBot_debuffTargetIcon[xUnit] then HealBot_debuffTargetIcon[xUnit]=x end
-                    HealBot_RaidTargetUpdate(HealBot_Unit_Button[xUnit], x, xUnit)
-                end
+            local x=GetRaidTargetIndex(xUnit)
+            if x and HealBot_RaidTargetChecked(x) then
+                HealBot_TargetIcons[xUnit]=x
+                if HealBot_debuffTargetIcon[xUnit] then HealBot_debuffTargetIcon[xUnit]=x end
+                HealBot_RaidTargetUpdate(HealBot_Unit_Button[xUnit], x, xUnit)
             else
                 if HealBot_debuffTargetIcon[xUnit] then
                     HealBot_RaidTargetUpdate(HealBot_Unit_Button[xUnit], nil, xUnit)
@@ -4715,14 +4712,17 @@ function HealBot_OnEvent_FocusChanged(self)
 end
 
 function HealBot_TalentQuery(unit)
-    TalentQuery:Query(unit)
-end
-
-function HealBot_GetUnitTalentInfo(name, realm, unit)
- --   if HealBot_InspectUnit==unit then
-        xGUID=UnitGUID(unit)
-        if xGUID then HealBot_GetTalentInfo(xGUID, unit) end
- --   end
+    if unit == "player" then
+        if HealBot_PlayerGUID then HealBot_GetTalentInfo(HealBot_PlayerGUID, unit) end
+        return
+    end
+    if not unit or not CanInspect(unit) or InCombatLockdown() or (InspectFrame and InspectFrame:IsShown()) then return end
+    local now = GetTime()
+    if hbInspect.nextQuery and now < hbInspect.nextQuery then return end
+    local id = UnitGUID(unit)
+    if not id then return end
+    hbInspect.unit, hbInspect.id, hbInspect.nextQuery = unit, id, now + 1
+    NotifyInspect(unit)
 end
 
 function HealBot_GetTalentInfo(hbGUID, unit)
@@ -4742,6 +4742,7 @@ function HealBot_GetTalentInfo(hbGUID, unit)
             _,_,z,_,_ = GetTalentTabInfo(3,true,nil,i)
         end
 
+        x, y, z = x or 0, y or 0, z or 0
         if x+y+z>0 and uClass then
             if ((x > y) and (x > z)) then
                 w = 1
@@ -4763,17 +4764,15 @@ function HealBot_GetTalentInfo(hbGUID, unit)
 end
 
 local HealBot_PrevComm=0
-function HealBot_SetAddonComms(hbInBG)
-    if not hbInBG then
-        if GetNumRaidMembers()>0 then
-            HealBot_AddonMsgType=2;
-        elseif GetNumPartyMembers()>0 then
-            HealBot_AddonMsgType=3;
-        else
-            HealBot_AddonMsgType=4;
-        end
+function HealBot_SetAddonComms()
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        HealBot_AddonMsgType=1
+    elseif IsInRaid() then
+        HealBot_AddonMsgType=2
+    elseif IsInGroup() then
+        HealBot_AddonMsgType=3
     else
-        HealBot_AddonMsgType=1;
+        HealBot_AddonMsgType=4
     end
     if HealBot_PrevComm~=HealBot_AddonMsgType then
         HealBot_PrevComm=HealBot_AddonMsgType
@@ -4812,11 +4811,13 @@ function HealBot_OnEvent_PlayerEquipmentChanged(self,unit)
 end
 
 function HealBot_OnEvent_SpellsChanged(self, arg1)
-    if arg1==0 then return; end
+    spellSlots = nil
+    if arg1==0 then return end
     HealBot_OnEvent_TalentsChanged(self)
 end
 
 function HealBot_OnEvent_TalentsChanged(self)
+    if not HealBot_PlayerGUID then return end
     HealBot_UnitSpec[HealBot_PlayerGUID] = " "
     HealBot_CheckTalents=true
 end
@@ -4825,7 +4826,7 @@ local hbTalentSign=nil
 function HealBot_OnEvent_TalentsUpdateEx(self)
     local g=C_Talent.GetActiveTalentGroup() or 1
     local t1,t2,t3=C_Talent.GetTalentGroupPointSpent(g)
-    local s=g..":"..t1..":"..t2..":"..t3
+    local s=table.concat({g,t1 or 0,t2 or 0,t3 or 0},":")
     if s~=hbTalentSign then
         hbTalentSign=s
         HealBot_OnEvent_TalentsChanged(self)
@@ -4868,8 +4869,9 @@ end
 
 local uscSpell,uscName,uscGUID=nil,nil,nil
 function HealBot_OnEvent_UnitSpellcastSent(self,caster,spellName,spellRank,unitName)
+    if type(spellName) ~= "string" then return end
     uscGUID=nil
-    uscName = HealBot_UnitNameOnly(unitName)
+    uscName = HealBot_UnitNameOnly(unitName or "")
     if uscName=="" then
         if spellName==HEALBOT_PRAYER_OF_HEALING or spellName==HEALBOT_INNER_FIRE or spellName==HEALBOT_WILD_GROWTH or spellName==HEALBOT_TRANQUILITY then 
             uscName=HealBot_PlayerName 
@@ -4894,8 +4896,12 @@ function HealBot_OnEvent_UnitSpellcastSent(self,caster,spellName,spellRank,unitN
         end
     end
     xUnit = HealBot_UnitID[uscGUID];
-    if caster=="player" and uscGUID and UnitExists(xUnit) then
-        uscSpell=spellName.."("..spellRank..")"
+    if caster=="player" and xUnit and UnitExists(xUnit) then
+        uscSpell = spellName
+        if spellRank and spellRank ~= "" then
+            local ranked = spellName.."("..spellRank..")"
+            if HealBot_Spells[ranked] or HealBot_OtherSpells[ranked] then uscSpell = ranked end
+        end
         if spellName==HEALBOT_RESURRECTION or spellName==HEALBOT_ANCESTRALSPIRIT or spellName==HEALBOT_REBIRTH or spellName==HEALBOT_REDEMPTION or spellName==HEALBOT_REVIVE then
             HealBot_IamRessing = uscName;
             if HealBot_IamRessing then
@@ -4903,7 +4909,7 @@ function HealBot_OnEvent_UnitSpellcastSent(self,caster,spellName,spellRank,unitN
             end
             HealBot_CastingTarget = xUnit;
             if Healbot_Config_Skins.CastNotify[Healbot_Config_Skins.Current_Skin]>1 and Healbot_Config_Skins.CastNotifyResOnly[Healbot_Config_Skins.Current_Skin]==1 then
-                HealBot_CastNotify(uscSpell,uscName,spellName)
+                HealBot_CastNotify(uscSpell,uscName,spellName,xUnit,unitName)
             end
         elseif HealBot_Spells[uscSpell] then
             if HealBot_Spells[uscSpell].CastTime>=1 then
@@ -4953,7 +4959,7 @@ function HealBot_OnEvent_UnitSpellcastSent(self,caster,spellName,spellRank,unitN
         end
         if HealBot_Spells[uscSpell] or HealBot_OtherSpells[uscSpell] then
             if Healbot_Config_Skins.CastNotify[Healbot_Config_Skins.Current_Skin]>1 and Healbot_Config_Skins.CastNotifyResOnly[Healbot_Config_Skins.Current_Skin]==0 then
-                HealBot_CastNotify(uscSpell,uscName,spellName)
+                HealBot_CastNotify(uscSpell,uscName,spellName,xUnit,unitName)
             end
         end
     end
@@ -5005,59 +5011,74 @@ function HealBot_ResetCheckBuffsTime()
     end
 end
 
-function HealBot_CastNotify(spellrank,unitName,spell)
-    z = Healbot_Config_Skins.CastNotify[Healbot_Config_Skins.Current_Skin];
-    if HealBot_Spells[spellrank] then
-        if HealBot_Spells[spellrank].HealsDur>0 then
-            s = gsub(Healbot_Config_Skins.NotifyHealMsg[Healbot_Config_Skins.Current_Skin],"#s",spell)
-            s = gsub(s,"#n",unitName)
-            s = gsub(s,"#h",HealBot_Spells[spellrank].HealsDur)
-        else
-            s = gsub(Healbot_Config_Skins.NotifyOtherMsg[Healbot_Config_Skins.Current_Skin],"#s",spell)
-            s = gsub(s,"#n",unitName)
+local function HealBot_WhisperRecipient(unit)
+    if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or not UnitIsFriend("player",unit) then return end
+    local name, realm = UnitName(unit)
+    if type(name)~="string" or name=="" or name==UNKNOWN or name==UKNOWNBEING or name==HEALBOT_WORDS_UNKNOWN or name:find("[%s|%-]") then return end
+    if UnitIsSameServer(unit) then return name end
+    if type(realm)~="string" or not realm:find("%S") or realm==UNKNOWN or realm==UKNOWNBEING or realm:find("[%c|]") then return end
+    return name.."-"..realm:gsub(" ","")
+end
+
+function HealBot_IsTellCommand(value)
+    if type(value)~="string" then return false end
+    local length = strlen(HEALBOT_TELL)
+    return (#value==length or value:sub(length+1,length+1)==" ") and strlower(value:sub(1,length))==strlower(HEALBOT_TELL)
+end
+
+function HealBot_SendTell(unit, message)
+    if type(message)~="string" or not message:find("%S") or message:find("%c") or #message>255 then return end
+    local recipient = HealBot_WhisperRecipient(unit)
+    if recipient then SendChatMessage(message,"WHISPER",nil,recipient) end
+end
+
+function HealBot_CastNotify(spellrank,unitName,spell,unit,fullName)
+    local skins = Healbot_Config_Skins
+    local skin = skins.Current_Skin
+    local mode = skins.CastNotify[skin]
+    if not mode or mode==1 then return end
+    local channel, recipient
+    if mode==6 then
+        channel=HealBot_Comms_GetChan(skins.NotifyChan[skin])
+        if not channel then mode=2 end
+    elseif mode==3 then
+        recipient=HealBot_WhisperRecipient(unit)
+        if not recipient or UnitIsUnit(unit,"player") or UnitName(unit)~=unitName or
+            (fullName and fullName:find("-",1,true) and fullName:gsub(" ","")~=recipient) then
+            mode=2
         end
-    elseif HealBot_OtherSpells[spellrank] then
-        if HealBot_OtherSpells[spellrank].HealsDur and HealBot_OtherSpells[spellrank].HealsDur>0 then
-            s = gsub(Healbot_Config_Skins.NotifyHealMsg[Healbot_Config_Skins.Current_Skin],"#s",spell)
-            s = gsub(s,"#n",unitName)
-            s = gsub(s,"#h",HealBot_Spells[spellrank].HealsDur)
-        else
-            s = gsub(Healbot_Config_Skins.NotifyOtherMsg[Healbot_Config_Skins.Current_Skin],"#s",spell)
-            s = gsub(s,"#n",unitName)
-        end
-    else
-        s = gsub(Healbot_Config_Skins.NotifyOtherMsg[Healbot_Config_Skins.Current_Skin],"#s",spell)
-        s = gsub(s,"#n",unitName)
     end
-    w=nil;
-    if z==6 then
-        w=HealBot_Comms_GetChan(Healbot_Config_Skins.NotifyChan[Healbot_Config_Skins.Current_Skin]) 
-        if not w then z=2 end
-    end
-    if z==5 and GetNumRaidMembers()==0 then z = 4 end
-    if z==4 and GetNumPartyMembers()==0 then z = 2 end
-    if z==3 and not (UnitPlayerControlled(HealBot_CastingTarget) and HealBot_CastingTarget~='player' and HealBot_CastingTarget~='pet') then z = 2 end
-    if z==3 then
-        s = gsub(s,unitName,HEALBOT_WORDS_YOU)
-        SendChatMessage(s,"WHISPER",nil,unitName);
-    elseif z==4 then
-        SendChatMessage(s,"PARTY",nil,nil);
-    elseif z==5 then
-        SendChatMessage(s,"RAID",nil,nil);
-    elseif z==6 then
-        SendChatMessage(s,"CHANNEL",nil,w);
+    if mode==5 and not IsInRaid() then mode=4 end
+    if mode==4 and not IsInGroup() then mode=2 end
+    local info = HealBot_Spells[spellrank] or HealBot_OtherSpells[spellrank]
+    local amount = info and info.HealsDur
+    local format = amount and amount>0 and skins.NotifyHealMsg[skin] or skins.NotifyOtherMsg[skin]
+    if type(format)~="string" or not format:find("%S") then return end
+    local message = format:gsub("#([snh])", {s=spell, n=mode==3 and HEALBOT_WORDS_YOU or unitName, h=amount})
+    if #message>255 or message:find("%c") then mode=2 end
+    if mode==3 then
+        SendChatMessage(message,"WHISPER",nil,recipient)
+    elseif (mode==4 or mode==5) and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        SendChatMessage(message,"INSTANCE_CHAT")
+    elseif mode==4 then
+        SendChatMessage(message,"PARTY")
+    elseif mode==5 then
+        SendChatMessage(message,"RAID")
+    elseif mode==6 then
+        SendChatMessage(message,"CHANNEL",nil,channel)
     else
-        HealBot_AddChat(s);
+        HealBot_AddChat(message)
     end
 end
 
--- HealBot_IncHeals_retHealsIn(hbGUID)
+function HealBot_Titan_IsCastingTarget(unit)
+    return HealBot_CastingTarget and UnitIsUnit(unit, HealBot_CastingTarget)
+end
+
 function HealBot_Titan_Check()
-    if HealBot_CastingTarget and UnitExists(HealBot_CastingTarget) and HealBot_IncHeals_retHealsIn(HealBot_UnitGUID(HealBot_CastingTarget))>0 then
-        return UnitName(HealBot_CastingTarget), HealBot_IncHeals_retHealsIn(HealBot_UnitGUID(HealBot_CastingTarget))
-    else
-        return nil, nil
-    end
+    if not HealBot_CastingTarget or not UnitExists(HealBot_CastingTarget) then return end
+    local amount = HealBot_IncHeals_retHealsIn(HealBot_UnitGUID(HealBot_CastingTarget))
+    if amount > 0 then return UnitName(HealBot_CastingTarget), amount end
 end
 
 function HealBot_OnEvent_UnitSpellcastStart(self,unit,spellName)
@@ -5121,9 +5142,10 @@ local hbHoTinterval = { [HEALBOT_RENEW] = 3,
                       
 function HealBot_HoT_incHealsStart(hbGUID, hbUID, spellName, casterUnitID, healValue)
     if spellName=="H"..HEALBOT_REGROWTH then spellName=HEALBOT_REGROWTH end
+    if not hbHoTinterval[spellName] or not tonumber(healValue) then return end
     HealBot_HoTincData[hbUID]={}
     HealBot_HoTincData[hbUID].Spell=spellName
-    HealBot_HoTincData[hbUID].tickHealValue=floor(healValue/(HealBot_Spells[spellName].Duration/hbHoTinterval[spellName]))
+    HealBot_HoTincData[hbUID].total = tonumber(healValue)
     HealBot_HoTincData[hbUID].cUnit=casterUnitID
     HealBot_HoTincData[hbUID].Found=false
     if spellName==HEALBOT_REGROWTH then
@@ -5136,21 +5158,22 @@ function HealBot_HoT_incHealsStart(hbGUID, hbUID, spellName, casterUnitID, healV
 end
 
 function HealBot_HoT_incHealsCheck(hbGUID, hbUID)
-    HoTActive, expirationTime, bCount=HealBot_HasUnitBuff(HealBot_HoTincData[hbUID].Spell, HealBot_UnitID[hbGUID], HealBot_HoTincData[hbUID].cUnit)
-    if HoTActive then
-        x=ceil((expirationTime-GetTime())/3)
-        y=ceil(Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"]/hbHoTinterval[HealBot_HoTincData[hbUID].Spell])
-        if x<y then y=x end
-        if y<1 then y=1 end
-        z=floor(HealBot_HoTincData[hbUID].tickHealValue*y)
-        if not HealBot_HoTincData[hbUID].Found then
-            if HealBot_HoTincData[hbUID].Spell==HEALBOT_REGROWTH then
-                HealBot_IncHeals_parseHBincHeals(HealBot_HoTincData[hbUID].Spell, hbGUID, "E")
+    local data = HealBot_HoTincData[hbUID]
+    if not data then return end
+    local active, expiry, _, duration = HealBot_HasUnitBuff(data.Spell, HealBot_UnitID[hbGUID], data.cUnit)
+    if active and expiry and expiry > GetTime() and duration and duration > 0 then
+        local interval = hbHoTinterval[data.Spell]
+        local window = Healbot_Config_Skins.incHealDur[Healbot_Config_Skins.Current_Skin]["H"]
+        local ticks = math.min(ceil((expiry - GetTime()) / interval), ceil(window / interval))
+        local value = floor(data.total * ticks / math.max(1, ceil(duration / interval)))
+        if not data.Found then
+            if data.Spell == HEALBOT_REGROWTH then
+                HealBot_IncHeals_parseHBincHeals(data.Spell, hbGUID, "E")
             end
-            HealBot_HoTincData[hbUID].Found=true
+            data.Found = true
         end
-        HealBot_IncHeals_CommHoTtickUpdate(hbGUID, z, hbUID)
-    elseif HealBot_HoTincData[hbUID].Time<GetTime() then
+        HealBot_IncHeals_CommHoTtickUpdate(hbGUID, value, hbUID)
+    elseif data.Found or data.Time < GetTime() then
         HealBot_IncHeals_CommHoTtickUpdate(hbGUID, 0, hbUID)
         HealBot_HoTincData[hbUID]=nil
         HealBot_HoTincHeals[hbUID]=nil
@@ -5158,14 +5181,8 @@ function HealBot_HoT_incHealsCheck(hbGUID, hbUID)
 end
 
 function HealBot_spellEndTimes(spellName)
-	if HealBot_Spells[spellName] then
-		z=HealBot_Spells[spellName].Duration or 15
-	else
-		HealBot_Spells[spellName].Duration=15
-		z=15
-    end
-    x=GetTime()+z
-    return x
+    local spell = HealBot_Spells[spellName]
+    return GetTime() + ((spell and spell.CastTime) or 0) + 0.2
 end
 
 local HoTtxt2=nil
@@ -5467,7 +5484,13 @@ function HealBot_InitSpells()
         HealBot_SmartCast_Spells[x]=nil;
     end
   
+    IndexSpellBook()
     HealBot_Init_Spells_Defaults(HealBot_PlayerClassEN);
+    if HealBot_PlayerClassEN=="MONK" then
+        for _,name in ipairs(HealBot_Monk.spells(HealBot_Monk.heals)) do
+            HealBot_Spells[name]={NoBonus=true, Buff=HealBot_Monk.auras[name] and name or nil}
+        end
+    end
   
     for x in pairs(HealBot_Spells) do
         if not HealBot_Spells[x].RealHealing then
@@ -5479,34 +5502,22 @@ function HealBot_InitSpells()
         HealBot_InitClearSpellNils(x)
     end
 
-    id = 1
-    z = 0;  
-    local lsName,lsRank,iSpell,lsValue,tmpName = nil,nil,nil,0,"none"
-    while true do
-        lsName, lsRank = HealBot_GetSpellName(id);
-        iSpell=nil;
-        if not lsName then
-            break
-        end
-        if lsRank then
-            iSpell=lsName .. "(" .. lsRank .. ")";
-        end
-        if tmpName~=lsName then
-            lsValue=0
-            tmpName=lsName
-        end
-        if (HealBot_Spells[iSpell]) then
-            HealBot_Spells[iSpell].id = id;
-            HealBot_InitGetSpellData(iSpell, id, HealBot_PlayerClassEN, lsName);
-            if (HealBot_Spells[iSpell].HealsMax+HealBot_Spells[iSpell].HealsExt)>lsValue then
-                HealBot_Spells[iSpell].spell=lsName
-                HealBot_Spells[lsName].Duration=HealBot_Spells[iSpell].Duration
-                HealBot_Spells[lsName].Level=HealBot_Spells[iSpell].Level
-                lsValue=HealBot_Spells[iSpell].HealsMax+HealBot_Spells[iSpell].HealsExt
+    local learned = 0
+    for name, slot in pairs(spellSlots) do
+        local entry = HealBot_Spells[name]
+        if entry then
+            local base, rank = HealBot_GetSpellName(slot)
+            if base and (name ~= base or not rank or not HealBot_Spells[base.."("..rank..")"]) then
+                entry.id, entry.spell = slot, base
+                HealBot_InitGetSpellData(name, slot, HealBot_PlayerClassEN, base)
+                if name ~= base and HealBot_Spells[base] and spellSlots[base] == slot then
+                    for key, value in pairs(entry) do
+                        if key ~= "spell" then HealBot_Spells[base][key] = value end
+                    end
+                end
+                learned = learned + 1
             end
-            z = z + 1;
         end
-        id = id + 1;
     end
     if strsub(HealBot_PlayerClassEN,1,4)==HealBot_Class_En[HEALBOT_PRIEST] then
         if UnitLevel("player") < 20 then
@@ -5590,18 +5601,34 @@ function HealBot_InitSpells()
         end
     end
     HealBot_Action_SetrSpell()
-    HealBot_AddDebug("Initiated HealBot with ".. z .." Spells");
+    if HealBot_PlayerClassEN=="MONK" then
+        local legacy=HealBot_Monk.spell(115921)
+        if legacy then
+            HealBot_ShortBuffs[legacy]=true
+            HealBot_BuffNameSwap[legacy]=HEALBOT_BLESSING_OF_KINGS
+        end
+    end
+    HealBot_Options_InitBuffClassList()
+    HealBot_AddDebug("Initiated HealBot with "..learned.." Spells")
     HealBot_Options_CheckCombos();
     HealBot_Init_SmartCast();
 end
 
 function HealBot_InitNewChar(PlayerClassEN)
     if HealBot_Config.EnabledKeyCombo then
-        HealBot_Config.DisabledKeyCombo=HealBot_Config.EnabledKeyCombo
+        if PlayerClassEN=="MONK" then
+            HealBot_Config.DisabledKeyCombo=HealBot_Config.DisabledKeyCombo or CopyTable(HealBot_Config.EnabledKeyCombo)
+        else
+            HealBot_Config.DisabledKeyCombo=HealBot_Config.EnabledKeyCombo
+        end
     else
         HealBot_DoReset_Spells(PlayerClassEN)
-        HealBot_DoReset_Cures(PlayerClassEN)
-        HealBot_DoReset_Buffs(PlayerClassEN)
+        if PlayerClassEN~="MONK" or not (next(HealBot_Config.HealBotDebuffText) or next(HealBot_Config.HealBotDebuffDropDown)) then
+            HealBot_DoReset_Cures(PlayerClassEN)
+        end
+        if PlayerClassEN~="MONK" or not (next(HealBot_Config.HealBotBuffText) or next(HealBot_Config.HealBotBuffDropDown)) then
+            HealBot_DoReset_Buffs(PlayerClassEN)
+        end
         HealBot_Config.HealBotBuffColR = {[1]=1,[2]=1,[3]=1,[4]=1,[5]=1,[6]=1,[7]=1,[8]=1,[9]=1,[10]=1}
         HealBot_Config.HealBotBuffColG = {[1]=1,[2]=1,[3]=1,[4]=1,[5]=1,[6]=1,[7]=1,[8]=1,[9]=1,[10]=1}
         HealBot_Config.HealBotBuffColB = {[1]=1,[2]=1,[3]=1,[4]=1,[5]=1,[6]=1,[7]=1,[8]=1,[9]=1,[10]=1}
@@ -5619,7 +5646,8 @@ function HealBot_ToggleOptions()
 end
 
 function HealBot_HasTalent(tab,icon,talentName)
-    s,_,_,_,z,_ = GetTalentInfo(tab,icon);
+    s,_,_,_,z,_ = GetTalentInfo(tab,icon)
+    z = z or 0
     if s then
         if s~=talentName then
             HealBot_AddDebug("ERROR: in function HealBot_HasTalent");
@@ -5633,6 +5661,15 @@ function HealBot_HasTalent(tab,icon,talentName)
 end
 
 function HealBot_SmartCast(hbGUID,hlthDelta)
+    if HealBot_PlayerClassEN=="MONK" then
+        for _,id in ipairs(HealBot_Monk.direct) do
+            local name=HealBot_Monk.spell(id)
+            if name and IsUsableSpell(id) and (not HealBot_Monk.auras[name] or not HealBot_HasUnitBuff(name,HealBot_UnitID[hbGUID],"player")) then
+                return name
+            end
+        end
+        return nil
+    end
     w=nil;
     x=0;
     y=0;
@@ -5664,7 +5701,6 @@ function HealBot_SmartCast(hbGUID,hlthDelta)
     return w;
 end
 
-local HealBot_PeacemakerCacheTime, HealBot_PeacemakerCache = 0, false
 function HealBot_PlayerHasPeacemaker()
     local now = GetTime()
     if (now - HealBot_PeacemakerCacheTime) < 1 then
@@ -5684,35 +5720,31 @@ function HealBot_PlayerHasPeacemaker()
 end
 
 function HealBot_PeacemakerGroupHeal(unit)
-    return unit and HealBot_PlayerHasPeacemaker() and UnitInRange(unit) == 1 and (UnitInParty(unit) or UnitInRaid(unit) or UnitIsUnit(unit, "player"))
+    if not unit or not HealBot_PlayerHasPeacemaker() then return false end
+    if UnitIsUnit(unit, "player") then return true end
+    local inRange = UnitInRange(unit)
+    return (inRange == 1 or inRange == true) and (UnitInParty(unit) or UnitInRaid(unit))
 end
 
-local uRange=0
-function HealBot_UnitInRange(spellName, unit) -- added by Diacono of Ursin
-    if UnitGUID(unit)==HealBot_PlayerGUID then
-        uRange = 1
-    elseif not spellName then
-        if UnitInRange(unit) == 1 then
-            uRange = 1
-        else
-            uRange = 0
+function HealBot_IsPvPProtected(unit)
+    return unit and HealBot_Config.ProtectPvP==1 and UnitIsPVP(unit) and not UnitIsPVP("player") and not HealBot_PeacemakerGroupHeal(unit)
+end
+
+function HealBot_UnitInRange(spellName, unit)
+    if not unit or not UnitExists(unit) then return -1 end
+    if UnitIsUnit(unit, "player") then return 1 end
+    local distance
+    if spellName then
+        distance = IsSpellInRange(spellName, unit)
+        if distance == nil then
+            distance = IsItemInRange(spellName, unit)
+        elseif distance ~= 1 and distance ~= true and HealBot_PeacemakerGroupHeal(unit) then
+            return 1
         end
-    elseif IsSpellInRange(spellName, unit) ~= nil then
-        uRange = IsSpellInRange(spellName, unit)
-        if uRange ~= 1 and HealBot_PeacemakerGroupHeal(unit) then
-            uRange = 1
-        end
-    elseif IsItemInRange(spellName, unit) ~= nil then
-        uRange = IsItemInRange(spellName, unit)
-    elseif UnitInRange(unit) == 1 then
-        uRange = 1
-    else
-        uRange=0
     end
-    if uRange==0 and not UnitIsVisible(unit) then 
-        uRange=-1 
-    end
-    return uRange
+    if distance == nil then distance = UnitInRange(unit) end
+    if distance == 1 or distance == true then return 1 end
+    return UnitIsVisible(unit) and 0 or -1
 end
 
 function HealBot_ClearLocalArr(hbGUID, getTime)
@@ -5791,7 +5823,12 @@ function HealBot_Update_Skins()
     end
     
     if not HealBot_Config.SkinDefault then HealBot_Config.SkinDefault={} end
-
+    Healbot_Config_Skins.ShowAbsorbs = Healbot_Config_Skins.ShowAbsorbs or {}
+    for _, skin in pairs(Healbot_Config_Skins.Skins) do
+        if Healbot_Config_Skins.ShowAbsorbs[skin] == nil then
+            Healbot_Config_Skins.ShowAbsorbs[skin] = Healbot_Config_Skins.ShowIncHeals[skin] or 1
+        end
+    end
     if HealBot_Config.LastVersionSkinUpdate~=HEALBOT_VERSION then
         for x in pairs (Healbot_Config_Skins.Skins) do
             if not Healbot_Config_Skins.DoubleText[Healbot_Config_Skins.Skins[x]] then Healbot_Config_Skins.Skin_Version = 1 end
@@ -5998,19 +6035,21 @@ function HealBot_Update_Skins()
         HealBot_Config.LastVersionSkinUpdate=HEALBOT_VERSION
     end
     
+    local _,class=UnitClass("player")
     if HealBot_Config.CurrentSpec==4 then
         HealBot_Config.CurrentSpec=1
-        HealBot_Update_SpellCombos()
-        HealBot_Update_BuffsForSpec()
+        HealBot_Update_SpellCombos(class=="MONK")
+        if class~="MONK" or HealBot_Config.EnabledKeyCombo or HealBot_Config.DisabledKeyCombo then
+            HealBot_Update_BuffsForSpec()
+        end
     end
-    
-    local _,class=UnitClass("player")
     class=strsub(class,1,4)
+    HealBot_Globals.WatchHoT[class]=HealBot_Globals.WatchHoT[class] or {}
     local hbClassHoTwatchDef=HealBot_GlobalsDefaults.WatchHoT[class] or {}
    -- hbClassHoTwatch=HealBot_Globals.WatchHoT[class]
     
     for sName,x  in pairs(hbClassHoTwatchDef) do
-        if not HealBot_Globals.WatchHoT[class][sName] then
+        if HealBot_Globals.WatchHoT[class][sName]==nil then
             HealBot_Globals.WatchHoT[class][sName]=x
         end
     end
@@ -6024,7 +6063,8 @@ function HealBot_Update_Skins()
     Healbot_Config_Skins.Skin_Version=HealBotSkinVersion
 end
 
-function HealBot_Update_SpellCombos()
+local comboModifiers={"","Shift","Ctrl","Alt","Ctrl-Shift","Alt-Shift"}
+function HealBot_Update_SpellCombos(preserve)
     local combo=nil
     local button=nil
 
@@ -6038,12 +6078,12 @@ function HealBot_Update_SpellCombos()
             button = HealBot_Options_ComboClass_Button(y)
             for z=1,3 do
                 if combo then
-                    combo[button..z] = combo[button]
-                    combo["Shift"..button..z] = combo["Shift"..button]
-                    combo["Ctrl"..button..z] = combo["Ctrl"..button]
-                    combo["Alt"..button..z] = combo["Alt"..button]
-                    combo["Ctrl-Shift"..button..z] = combo["Ctrl-Shift"..button]
-                    combo["Alt-Shift"..button..z] = combo["Alt-Shift"..button]
+                    for _,prefix in ipairs(comboModifiers) do
+                        local key=prefix..button
+                        if not preserve or combo[key..z]==nil then
+                            combo[key..z]=combo[key]
+                        end
+                    end
                 end
             end
         end
@@ -6090,6 +6130,8 @@ function HealBot_Reset_Spells()
     HealBot_Options_ResetDoInittab(2)
     HealBot_Options_Init(2)
     HealBot_Options_ComboClass_Text()
+    HealBot_setOptions_Timer(70)
+    HealBot_setOptions_Timer(400)
     HealBot_AddChat(HEALBOT_CHAT_ADDONID..HEALBOT_CHAT_CONFIRMSPELLRESET)
 end
 
@@ -6129,7 +6171,11 @@ function HealBot_DoReset_Buffs(PlayerClassEN)
     HealBot_Config.HealBotBuffText = {[1]=HEALBOT_WORDS_NONE,[2]=HEALBOT_WORDS_NONE,[3]=HEALBOT_WORDS_NONE,[4]=HEALBOT_WORDS_NONE,[5]=HEALBOT_WORDS_NONE,
                                       [6]=HEALBOT_WORDS_NONE,[7]=HEALBOT_WORDS_NONE,[8]=HEALBOT_WORDS_NONE,[9]=HEALBOT_WORDS_NONE,[10]=HEALBOT_WORDS_NONE}
     HealBot_Config.HealBotBuffDropDown = {[1]=4,[2]=4,[3]=4,[4]=4,[5]=4,[6]=4,[7]=4,[8]=4,[9]=4,[10]=4}
-    if strsub(PlayerClassEN,1,4)=="DRUI" then
+    if PlayerClassEN=="MONK" then
+        for index,name in ipairs(HealBot_Monk.spells(HealBot_Monk.buffs)) do
+            HealBot_Config.HealBotBuffText[index]=name
+        end
+    elseif strsub(PlayerClassEN,1,4)=="DRUI" then
           HealBot_Config.HealBotBuffText = {[1]=HEALBOT_MARK_OF_THE_WILD,[2]=HEALBOT_THORNS,[3]=HEALBOT_THE_GIFT_OF_ISERA,[4]=HEALBOT_WORDS_NONE,[5]=HEALBOT_WORDS_NONE,
                                       [6]=HEALBOT_WORDS_NONE,[7]=HEALBOT_WORDS_NONE,[8]=HEALBOT_WORDS_NONE,[9]=HEALBOT_WORDS_NONE,[10]=HEALBOT_WORDS_NONE}
     elseif strsub(PlayerClassEN,1,4)=="PALA" then
@@ -6154,7 +6200,9 @@ end
 function HealBot_DoReset_Cures(PlayerClassEN)
     HealBot_Config.HealBotDebuffText = {[1]=HEALBOT_WORDS_NONE,[2]=HEALBOT_WORDS_NONE,[3]=HEALBOT_WORDS_NONE}
     HealBot_Config.HealBotDebuffDropDown = {[1]=4,[2]=4,[3]=4}
-    if strsub(PlayerClassEN,1,4)=="DRUI" then
+    if PlayerClassEN=="MONK" then
+        HealBot_Config.HealBotDebuffText[1]=HealBot_Monk.spell(115450) or HEALBOT_WORDS_NONE
+    elseif strsub(PlayerClassEN,1,4)=="DRUI" then
           HealBot_Config.HealBotDebuffText = {[1]=HEALBOT_CURE_POISON,[2]=HEALBOT_REMOVE_CURSE,[3]=HEALBOT_WORDS_NONE}
     elseif strsub(PlayerClassEN,1,4)=="PALA" then
           HealBot_Config.HealBotDebuffText = {[1]=HEALBOT_PURIFY,[2]=HEALBOT_CLEANSE,[3]=HEALBOT_WORDS_NONE}
@@ -6171,7 +6219,37 @@ function HealBot_DoReset_Spells(PlayerClassEN)
     HealBot_Config.EnabledKeyCombo = {}
     HealBot_Config.DisabledKeyCombo = {}
     local bandage=HealBot_GetBandageType()
-    if strsub(PlayerClassEN,1,4)=="DRUI" then
+    if PlayerClassEN=="MONK" then
+        local heals=HealBot_Monk.spells({116694,115175,115151,124682})
+        HealBot_Config.EnabledKeyCombo = {
+            ["Left"] = heals[1],
+            ["Right"] = heals[2],
+            ["Middle"] = heals[3],
+            ["ShiftLeft"] = heals[4],
+            ["ShiftRight"] = HealBot_Monk.spell(116849),
+            ["ShiftMiddle"] = HealBot_Monk.spell(116670),
+            ["CtrlLeft"] = HealBot_Monk.spell(115450),
+            ["AltLeft"] = HealBot_Monk.spell(115178),
+            ["Button4"] = HEALBOT_MAINTANK,
+            ["Button5"] = HEALBOT_MAINASSIST,
+            ["Alt-ShiftLeft"] = HEALBOT_DISABLED_TARGET,
+            ["Alt-ShiftRight"] = HEALBOT_ASSIST,
+            ["Ctrl-ShiftLeft"] = HEALBOT_MENU,
+            ["Ctrl-ShiftRight"] = HEALBOT_HBMENU,
+        }
+        HealBot_Config.DisabledKeyCombo = {
+            ["Left"] = HEALBOT_DISABLED_TARGET,
+            ["Right"] = HEALBOT_ASSIST,
+            ["Middle"] = HealBot_Monk.spell(115151),
+            ["ShiftLeft"] = HealBot_Monk.spell(115921),
+            ["ShiftRight"] = HealBot_Monk.spell(116849),
+            ["AltLeft"] = HealBot_Monk.spell(115178),
+            ["Button4"] = HEALBOT_MAINTANK,
+            ["Button5"] = HEALBOT_MAINASSIST,
+            ["Ctrl-ShiftLeft"] = HEALBOT_MENU,
+            ["Ctrl-ShiftRight"] = HEALBOT_HBMENU,
+        }
+    elseif strsub(PlayerClassEN,1,4)=="DRUI" then
         HealBot_Config.EnabledKeyCombo = {
           ["Left"] = HEALBOT_REGROWTH,
           ["CtrlLeft"] =  HEALBOT_ABOLISH_POISON,

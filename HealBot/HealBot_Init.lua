@@ -16,9 +16,6 @@ local hbHealsMin=nil
 local hbHealsMax=nil
 local spell=nil
 local spellrank=nil
-local line1=nil
-local line2=nil
-local line3=nil
 local SmartCast_Res=nil;
 local HealBot_Spec = {}
 local TempSkins = {}
@@ -43,7 +40,15 @@ HealBot_Spec = {
     ["SHAM"] = { [1] = HEALBOT_ELEMENTAL,     [2] = HEALBOT_ENHANCEMENT,  [3] = HEALBOT_SHAMAN_RESTORATION, },
     ["WARL"] = { [1] = HEALBOT_AFFLICTION,    [2] = HEALBOT_DEMONOLOGY,   [3] = HEALBOT_DESTRUCTION, },
     ["DEAT"] = { [1] = HEALBOT_BLOOD,         [2] = HEALBOT_FROST,        [3] = HEALBOT_UNHOLY, },
+    ["MONK"] = GetLocale()=="ruRU" and {"Хмелевар", "Ткач туманов", "Танцующий с ветром"} or {"Brewmaster", "Mistweaver", "Windwalker"},
     }
+    if HealBot_PlayerClassEN=="MONK" then
+        local group=GetActiveTalentGroup(false)
+        for tab=1,3 do
+            local name=GetTalentTabInfo(tab,false,false,group)
+            if name and name~="" then HealBot_Spec.MONK[tab]=name end
+        end
+    end
 end
 
 function HealBot_Init_retSpec(class,tab)
@@ -68,28 +73,28 @@ function HealBot_InitGetSpellData(spell, id, class, spellname)
     HB_channel=nil
     
    -- name, rank, icon, cost, isFunnel, powerType, castTime, minRange, maxRange 
-    _, _, _, HB_mana, _, _, HB_cast, _, HB_range = GetSpellInfo(spell)
+    local _, spellID = GetSpellBookItemInfo(id, BOOKTYPE_SPELL)
+    if not spellID or spellID == 0 then spellID = spellname or spell end
+    _, _, _, HB_mana, _, _, HB_cast, _, HB_range = GetSpellInfo(spellID)
 
     if HB_cast then HB_cast=HB_cast/1000 end
    
     HealBot_TooltipInit();
-    HealBot_ScanTooltip:SetSpell( id, BOOKTYPE_SPELL );
+    HealBot_ScanTooltip:SetSpellBookItem(id, BOOKTYPE_SPELL)
     tmpText = _G["HealBot_ScanTooltipTextLeft2"];
-    if (tmpText:GetText()) and not HB_mana then
+    if tmpText and tmpText:GetText() and not HB_mana then
         line = tmpText:GetText();
         tmpTest,tmpTest,HB_mana = strfind(line, HB_TOOLTIP_MANA ); 
     end
 
     tmpText = _G["HealBot_ScanTooltipTextRight2"];
-    if (tmpText:GetText()) and not HB_range then
+    if tmpText and tmpText:GetText() and not HB_range then
         line = tmpText:GetText();
         tmpTest,tmpTest,HB_range = strfind(line, HB_TOOLTIP_RANGE ); 
-    else
-        HB_range="30";
     end  
 
     tmpText = _G["HealBot_ScanTooltipTextLeft3"];
-    if (tmpText:GetText()) then
+    if tmpText and tmpText:GetText() and not HB_cast then
         line = tmpText:GetText();
         if ( line == HB_TOOLTIP_INSTANT_CAST ) then
             HB_cast = 0;
@@ -102,7 +107,7 @@ function HealBot_InitGetSpellData(spell, id, class, spellname)
 
     tmpText = _G["HealBot_ScanTooltipTextLeft4"];
     tmpTest = nil;
-    if (tmpText:GetText()) then
+    if tmpText and tmpText:GetText() then
         line = tmpText:GetText();
         if strsub(class,1,4)=="PRIE" then
             if spellname==HEALBOT_POWER_WORD_SHIELD then
@@ -185,7 +190,7 @@ function HealBot_InitGetSpellData(spell, id, class, spellname)
     if HB_HealsExt then
         HealBot_Spells[spell].HealsExt=tonumber(HB_HealsExt);
     end
-    if HB_duration and tonumber(HB_duration)<31 then
+    if tonumber(HB_duration) and tonumber(HB_duration)<31 then
         HealBot_Spells[spell].Duration=tonumber(HB_duration);
     end
     if HB_shield then
@@ -250,57 +255,19 @@ function HealBot_FindSpellRangeCast(id)
     if ( not id ) then return; end
   
     spell,spellrank = HealBot_GetSpellName(id);
-    if spellrank then 
+    if not spell then return end
+    local _, spellID = GetSpellBookItemInfo(id, BOOKTYPE_SPELL)
+    if not spellID or spellID == 0 then spellID = spell end
+    local _, _, _, mana, _, _, cast, _, range = GetSpellInfo(spellID)
+    if spellrank then
         spell=spell.."("..spellrank..")"; 
     end
   
-    HealBot_TooltipInit();
-    HealBot_ScanTooltip:SetSpell( id, BOOKTYPE_SPELL );
- 
-    if HealBot_ScanTooltipTextLeft2:GetText() then
-        line1=HealBot_ScanTooltipTextLeft2:GetText();
-    end
-    if HealBot_ScanTooltipTextRight2:GetText() then
-        line2 = HealBot_ScanTooltipTextRight2:GetText()
-    end
-    if HealBot_ScanTooltipTextLeft3:GetText() then
-        line3 = HealBot_ScanTooltipTextLeft3:GetText();
-    end
-  
-    if line1 then
-        tmpTest,tmpTest,HB_mana = strfind(line1, HB_TOOLTIP_MANA ); 
-    end
-
-    if line2 then
-        tmpTest,tmpTest,HB_range = strfind(line2, HB_TOOLTIP_RANGE ); 
-    end  
-
-    if line3 then
-        if ( line3 == HB_TOOLTIP_INSTANT_CAST ) then
-            HB_cast = 0;
-        elseif line3 == HB_TOOLTIP_CHANNELED then
-            HB_cast = 0;
-        elseif ( line3 ) then
-            tmpTest,tmpTest,HB_cast = strfind(line3, HB_TOOLTIP_CAST_TIME ); 
-        end
-    end  
-
-    HealBot_OtherSpells[spell] = {spell = {}};
-    if not HB_cast then
-        HealBot_OtherSpells[spell].CastTime=0;
-    else
-        HealBot_OtherSpells[spell].CastTime=tonumber(HB_cast);
-    end
-    if not HB_mana then
-        HealBot_OtherSpells[spell].Mana=10*UnitLevel("player");
-    else
-        HealBot_OtherSpells[spell].Mana=tonumber(HB_mana);
-    end
-    if not HB_range then
-        HealBot_OtherSpells[spell].Range=40;
-    else
-        HealBot_OtherSpells[spell].Range=tonumber(HB_range);
-    end
+    HealBot_OtherSpells[spell] = {
+        CastTime = (cast or 0) / 1000,
+        Mana = mana or 10 * UnitLevel("player"),
+        Range = range or 40,
+    }
 end
 
 function HealBot_Init_Spells_Defaults(class)
@@ -836,5 +803,7 @@ function HealBot_Init_SmartCast()
         SmartCast_Res=HEALBOT_REDEMPTION;
     elseif strsub(HealBot_PlayerClassEN,1,4)=="SHAM" then
         SmartCast_Res=HEALBOT_ANCESTRALSPIRIT;
+    elseif HealBot_PlayerClassEN=="MONK" then
+        SmartCast_Res=HealBot_Monk.spell(115178)
     end
 end
