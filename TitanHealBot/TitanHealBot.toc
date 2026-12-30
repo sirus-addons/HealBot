@@ -1,6 +1,7 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Titan Panel [|cffeda55fHealBot|r] 3.3.5.2
-## Notes: |@Version: 8@|Adds a small icon and options for Healbot.
+## Notes: Adds a small icon and options for Healbot.
 ## Author: Sirus
 ## RequiredDeps: Titan, HealBot
 ## Version: 3.3.5.2
